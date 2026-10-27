@@ -1,3 +1,4 @@
+import { stocktakeFreezeIssue } from '@/lib/stocktake-freeze'
 import { warehouseSerialStocks, serialStockId, updateSerialStocks } from '@/lib/serial-stock'
 import { nextDocNo } from '@/lib/doc-no'
 import { containerIdOf } from '@/lib/container-id'
@@ -215,6 +216,8 @@ export function applyReturnReceipt(
     .filter((c) => c.lines.length > 0)
 
   if (!containers.length) return { ok: false, errorKey: 'return.error.empty' }
+  const frozen = stocktakeFreezeIssue(state.inventoryCounts, order.warehouseCode, containers.flatMap((c) => c.lines.map((l) => ({ customerId: order.customerId, skuCode: l.skuCode }))))
+  if (frozen) return frozen
   if (containers.filter((c) => c.bulkPiece).length > 1) {
     return { ok: false, errorKey: 'return.error.containerDuplicated' }
   }

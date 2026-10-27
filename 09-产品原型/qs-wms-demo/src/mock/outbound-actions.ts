@@ -1,3 +1,4 @@
+import { stocktakeFreezeIssue } from '@/lib/stocktake-freeze'
 import { negativeInventoryIssue } from '@/lib/inventory-constraints'
 import { serialsInWarehouse, updateSerialStocks } from '@/lib/serial-stock'
 import { nextDocNo } from '@/lib/doc-no'
@@ -185,6 +186,14 @@ export function applyOutboundAction(
       container.updatedAt = at
       container.updatedBy = operator
     })
+  }
+  const ensureNotCounting = (warehouseCode: string, customerId: string, skuCodes: string[]) => {
+    const issue = stocktakeFreezeIssue(
+      s.inventoryCounts,
+      warehouseCode,
+      skuCodes.map((skuCode) => ({ customerId, skuCode })),
+    )
+    if (issue) throw new BusinessError(issue.errorKey, issue.params)
   }
   const ensureLive = (o: OutboundOrder) => {
     if (o.status === 'SHIPPED' || o.status === 'CANCELLED') reject('terminal')
@@ -748,6 +757,7 @@ export function applyOutboundAction(
         if (t.confirmations.includes(c.confirmationId)) return finish(t.no)
         if (!openTask(t)) reject('terminal')
         const l = t.lines.find((l) => l.id === c.lineId) ?? reject('notFound')
+        ensureNotCounting(t.warehouseCode, t.customerId, [l.skuCode])
         const r = inventory(l.inventoryId)
         const master = skuMaster(t.customerId, l.skuCode)
         if (expiryLevel(r.expiryDate, master, localDate(t.warehouseCode)) === 'EXPIRED') reject('expiredStock')
@@ -884,6 +894,7 @@ export function applyOutboundAction(
       case 'VERIFY': {
         const o = order(c.no)
         ensureLive(o)
+        ensureNotCounting(o.warehouseCode, o.customerId, o.items.map((i) => i.skuCode))
         if (
           !c.lines.length ||
           new Set(c.lines.map((l) => l.assignmentId)).size !== c.lines.length ||
@@ -1096,6 +1107,7 @@ export function applyOutboundAction(
       case 'SHIP': {
         const o = order(c.no)
         ensureLive(o)
+        ensureNotCounting(o.warehouseCode, o.customerId, o.items.map((i) => i.skuCode))
         if (s.outboundPickTasks.some((t) => openTask(t) && taskOrderNos(t).includes(o.no))) reject('unfinished')
         const shortAllowed = o.type === 'FBA' || o.type === 'WHOLESALE'
         if (

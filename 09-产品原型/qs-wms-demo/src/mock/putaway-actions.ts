@@ -1,3 +1,4 @@
+import { stocktakeFreezeIssue } from '@/lib/stocktake-freeze'
 import { serialsInWarehouse, updateSerialStocks } from '@/lib/serial-stock'
 import { stagingLocationCode, syncInboundPutawayFromOrders } from '@/lib/inbound-derive'
 import { syncReturnPutawayFromOrders } from '@/lib/return-derive'
@@ -42,6 +43,8 @@ export function applySavePutawayLine(
   const found = findOpenOrder(state, input.putawayNo)
   if ('errorKey' in found) return { ok: false, errorKey: found.errorKey }
   const order = found
+  const frozen = stocktakeFreezeIssue(state.inventoryCounts, order.warehouseCode, order.planLines.map((l) => ({ customerId: order.customerId, skuCode: l.skuCode })))
+  if (frozen) return frozen
   if (!Number.isInteger(input.qty) || input.qty <= 0) return { ok: false, errorKey: 'error.qtyInvalid' }
   const planLine = order.planLines.find((l) => l.lineNo === input.planLineNo)
   if (!planLine) return { ok: false, errorKey: 'pdaPutaway.error.lineNotFound' }
@@ -118,6 +121,8 @@ export function applySubmitPutawayOrder(state: SeedData, input: { putawayNo: str
   const found = findOpenOrder(state, input.putawayNo)
   if ('errorKey' in found) return { ok: false, errorKey: found.errorKey }
   const order = found
+  const frozen = stocktakeFreezeIssue(state.inventoryCounts, order.warehouseCode, order.planLines.map((l) => ({ customerId: order.customerId, skuCode: l.skuCode })))
+  if (frozen) return frozen
   if (order.actualLines.length === 0 || !isFullyRecorded(order))
     return { ok: false, errorKey: 'pdaPutaway.error.planMismatch' }
   for (const line of order.actualLines) {

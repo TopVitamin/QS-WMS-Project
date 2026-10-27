@@ -1,9 +1,12 @@
+import { countingStocktake, stocktakeFreezeIssue } from './stocktake-freeze'
 import { warehouseSerialStocks, serialStockId } from './serial-stock'
 import { stagingLocationCode } from '@/lib/inbound-derive'
 import type { SeedData } from '@/mock/seed'
 import type { InventoryCount, StockMove, StocktakeLine, StocktakeSku } from '@/types/inventory'
 import type { OutboundStatus, SkuAllocationControl } from '@/types/outbound'
 import type { InventoryLog, InventoryRecord, QualityType, SkuMaster } from '@/types/wms'
+
+export { countingStocktake } from './stocktake-freeze'
 
 /**
  * 库存派生（库存查询主PRD 第二节）：SKU 库存、库存明细的派生量和 SN 库存都由现有业务事实算出，
@@ -15,21 +18,6 @@ export const stockKey = (warehouseCode: string, customerId: string, skuCode: str
 
 /** 未结案出库单的预占才计入订单占用；已出库、已取消的单不再占 */
 export const isLiveOutbound = (status: OutboundStatus) => status !== 'SHIPPED' && status !== 'CANCELLED'
-
-/** SKU 当前所在的盘点中单据（冻结按仓库＋货主＋SKU 生效） */
-export function countingStocktake(
-  counts: InventoryCount[],
-  warehouseCode: string,
-  customerId: string,
-  skuCode: string,
-): InventoryCount | undefined {
-  return counts.find(
-    (c) =>
-      c.status === 'COUNTING' &&
-      c.warehouseCode === warehouseCode &&
-      c.skus.some((k) => k.customerId === customerId && k.skuCode === skuCode),
-  )
-}
 
 export function pendingControl(
   controls: SkuAllocationControl[],
@@ -492,15 +480,34 @@ export interface StocktakeBlocker {
  * 快照范围内还有已分配（其他出库指定或拣货分配）。有任一原因整次不建，不静默跳过 SKU。
  */
 export function stocktakeBlockers(
-  s: Pick<SeedData, 'inventoryCounts'>,
+  s: Pick<
+    SeedData,
+    | 'inventoryCounts'
+    | 'outboundPickTasks'
+    | 'outboundPutbacks'
+    | 'putawayOrders'
+  >,
   warehouseCode: string,
   skus: StocktakeSku[],
 ): StocktakeBlocker[] {
-  // 一期简化：盘点建单只阻断“同一 SKU 已在盘点中”；已有拣货、上架、返库任务可继续。
   const out: StocktakeBlocker[] = []
   skus.forEach(({ customerId, skuCode }) => {
-    const counting = countingStocktake(s.inventoryCounts, warehouseCode, customerId, skuCode)
-    if (counting) out.push({ customerId, skuCode, kind: 'COUNTING', ref: counting.no })
+    const frozen = stocktakeFreezeIssue(s.inventoryCounts, warehouseCode, [{ customerId, skuCode }])
+    if (frozen) out.push({ customerId, skuCode, kind: 'COUNTING', ref: frozen.params.no })
+    const sameScope = (r: { warehouseCode: string; customerId: string }) =>
+      r.warehouseCode === warehouseCode && r.customerId === customerId
+    s.outboundPickTasks
+      .filter(
+        (t) =>
+          sameScope(t) && ['PENDING_PICK', 'PICKING'].includes(t.status) && t.lines.some((l) => l.skuCode === skuCode),
+      )
+      .forEach((t) => out.push({ customerId, skuCode, kind: 'PICK_TASK', ref: t.no }))
+    s.outboundPutbacks
+      .filter((p) => sameScope(p) && p.status !== 'COMPLETED' && p.lines.some((l) => l.skuCode === skuCode))
+      .forEach((p) => out.push({ customerId, skuCode, kind: 'PUTBACK', ref: p.no }))
+    s.putawayOrders
+      .filter((p) => sameScope(p) && p.status !== 'COMPLETED' && p.planLines.some((l) => l.skuCode === skuCode))
+      .forEach((p) => out.push({ customerId, skuCode, kind: 'PUTAWAY', ref: p.putawayNo }))
   })
   return out
 }

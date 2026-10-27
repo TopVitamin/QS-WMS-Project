@@ -547,7 +547,7 @@ describe('outbound inventory contract', () => {
     expect(s.outboundHandovers).toHaveLength(2)
     expect(s.inventory).toEqual(stock)
   })
-  it('stocktake excludes staging and allows existing shipping', () => {
+  it('stocktake excludes staging and freezes shipping until completed', () => {
     const s = fixture()
     const no = create(s)
     pickAll(s, ok(s, { type: 'ALLOCATE', no }))
@@ -557,7 +557,11 @@ describe('outbound inventory contract', () => {
     expect(
       count.lines.every((l) => !s.inventory.find((r) => r.id === l.inventoryId)!.locationCode.startsWith('STAGE')),
     ).toBe(true)
-    // Q12：盘点只暂停新单/新分配，已生成任务可继续出库
+    const before = structuredClone(s)
+    expect(act(s, { type: 'SHIP', no })).toMatchObject({ ok: false, errorKey: 'outbound.error.countFrozen' })
+    expect(s).toEqual(before)
+    inv(s, { type: 'SAVE_COUNTS', no: count.no, entries: count.lines.map((l) => ({ lineNo: l.lineNo, qty: l.bookQty, serialNos: l.bookSerialNos })) })
+    inv(s, { type: 'CONFIRM_STOCKTAKE', no: count.no })
     ok(s, { type: 'SHIP', no })
   })
   it('damaged picked goods convert to defective and return to isolation', () => {

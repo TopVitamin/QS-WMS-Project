@@ -221,19 +221,19 @@ describe('盘点单（盘点单主PRD）', () => {
     expect(s.inventoryLogs).toHaveLength(logCount + 1)
   })
 
-  it('已有拣货、返库上架、上架任务时仍可建盘点，任务继续', () => {
+  it('已有任务时整次拒绝建盘点，不为同次其他SKU建部分盘点', () => {
     const s = createSeedData()
-    const taskCount = s.outboundPickTasks.length
+    const before = structuredClone(s)
     const r = act(s, {
       type: 'CREATE_STOCKTAKE',
       warehouseCode: LA,
       skus: [...homyCable, { customerId: ANKR, skuCode: 'CABLE-01' }],
     })
-    expect(r.ok).toBe(true)
+    expect(r).toMatchObject({ ok: false, errorKey: 'inventory.error.stocktakeBlocked.PICK_TASK' })
     expect(
       s.inventoryCounts.filter((c) => c.skus.some((k) => k.customerId === HOMY && k.skuCode === 'CABLE-01')),
-    ).toHaveLength(1)
-    expect(s.outboundPickTasks).toHaveLength(taskCount)
+    ).toHaveLength(0)
+    expect(s).toEqual(before)
   })
 
   it('同 SKU 已在盘点中时发现差异只追加依据；取消不调账、待核对保留，完成才解除', () => {

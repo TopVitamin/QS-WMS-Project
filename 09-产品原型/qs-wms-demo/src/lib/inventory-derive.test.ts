@@ -122,8 +122,8 @@ describe('SN 库存', () => {
 })
 
 describe('盘点阻断', () => {
-  it('只有同一 SKU 已在盘点中才阻断，已有任务不阻断', () => {
-    expect(stocktakeBlockers(seed, LA, [{ customerId: ANKR, skuCode: 'CABLE-01' }])).toEqual([])
+  it('同仓同货主SKU有盘点或未完任务时阻断；仅有已分配不阻断', () => {
+    expect(new Set(stocktakeBlockers(seed, LA, [{ customerId: ANKR, skuCode: 'CABLE-01' }]).map((b) => b.kind))).toEqual(new Set(['PICK_TASK', 'PUTBACK', 'PUTAWAY']))
     expect(stocktakeBlockers(seed, LA, [{ customerId: HOMY, skuCode: 'HOMY-003' }]).map((b) => b.kind)).toEqual([
       'COUNTING',
     ])
