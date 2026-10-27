@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -11,12 +11,12 @@ import { returnSourceMeta } from '@/config/status'
 import { useDb } from '@/mock/db'
 import type { ReturnResult } from '@/types/return'
 
-type MessageKind = 'INBOUND' | 'OUTBOUND' | 'MASTER'
+type MessageKind = 'INBOUND' | 'OUTBOUND' | 'MASTER' | 'RETURN'
 type MessageRow = {
   id: string
   at: string
   kind: MessageKind
-  action: 'CREATE' | 'CHANGE' | 'CANCEL' | 'PUSH'
+  action: 'CREATE' | 'CHANGE' | 'CANCEL' | 'PUSH' | 'DELIVERY_FAILED'
   status: 'ACCEPTED' | 'REJECTED'
   refNo: string
   error: string
@@ -33,11 +33,14 @@ export function InstructionsResultsPage() {
   const results = useDb((s) => s.returnResults)
   const inboundMessages = useDb((s) => s.inboundMessages)
   const outboundMessages = useDb((s) => s.outboundMessages)
+  const returnMessages = useDb((s) => s.returnMessages)
   const masterMessages = useDb((s) => s.masterMessages)
   const retry = useDb((s) => s.retryReturnResult)
   const simulateFailure = useDb((s) => s.simulateReturnResultFailure)
   const returnNo = new URLSearchParams(location.search).get('returnNo')
-  const [tab, setTab] = useState<'messages' | 'results'>('messages')
+  const requestedView = new URLSearchParams(location.search).get('view')
+  const tab =
+    requestedView === 'messages' ? 'messages' : requestedView === 'results' || returnNo ? 'results' : 'messages'
 
   const rows = useMemo(
     () =>
@@ -75,8 +78,17 @@ export function InstructionsResultsPage() {
       refNo: m.skuCode ? `${m.ownerCode} / ${m.skuCode}` : m.ownerCode,
       error: m.reason ?? '',
     }))
-    return [...inbound, ...outbound, ...master].sort((a, b) => b.at.localeCompare(a.at))
-  }, [inboundMessages, masterMessages, outboundMessages, t])
+    const returns: MessageRow[] = (returnMessages ?? []).map((m) => ({
+      id: m.id,
+      at: m.at,
+      kind: 'RETURN',
+      action: m.action,
+      status: m.status,
+      refNo: m.returnNo ?? m.upstreamNo ?? '',
+      error: m.errorKey ? t(m.errorKey) : '',
+    }))
+    return [...inbound, ...outbound, ...master, ...returns].sort((a, b) => b.at.localeCompare(a.at))
+  }, [inboundMessages, masterMessages, outboundMessages, returnMessages, t])
 
   const runAction = useCallback(
     (action: (no: string) => { ok: boolean; errorKey?: string }, no: string, successKey: string) => {
@@ -98,16 +110,19 @@ export function InstructionsResultsPage() {
       }),
       col.accessor('kind', {
         header: t('integration.kind'),
-        cell: ({ getValue }) => t(`integration.kinds.${getValue()}`),
+        cell: ({ getValue }) =>
+          getValue() === 'RETURN' ? t('alignment.returnModule') : t(`integration.kinds.${getValue()}`),
       }),
       col.accessor('action', {
         header: t('integration.action'),
-        cell: ({ getValue }) => t(`integration.actions.${getValue()}`),
+        cell: ({ getValue }) =>
+          getValue() === 'DELIVERY_FAILED'
+            ? t('alignment.methodDELIVERY_FAILED')
+            : t(`integration.actions.${getValue()}`),
       }),
       col.accessor('status', {
         header: t('common.status'),
-        cell: ({ getValue }) =>
-          getValue() === 'ACCEPTED' ? t('integration.accepted') : t('integration.rejected'),
+        cell: ({ getValue }) => (getValue() === 'ACCEPTED' ? t('integration.accepted') : t('integration.rejected')),
       }),
       col.accessor('refNo', {
         header: t('integration.refNo'),
@@ -209,7 +224,7 @@ export function InstructionsResultsPage() {
       title={t('menu.instructionsResults')}
       actions={
         returnNo && tab === 'results' ? (
-          <Button variant="outline" onClick={() => navigate('/wms/system/instructions-results')}>
+          <Button variant="outline" onClick={() => navigate('/wms/system/instructions-results?view=results')}>
             {t('return.result.showAll')}
           </Button>
         ) : undefined
@@ -223,8 +238,14 @@ export function InstructionsResultsPage() {
           ]}
           value={tab}
           onChange={(value) => {
-            setTab(value as 'messages' | 'results')
-            if (value === 'messages' && returnNo) navigate('/wms/system/instructions-results')
+            if (value === 'results')
+              navigate(
+                `/wms/system/instructions-results?view=results${returnNo ? `&returnNo=${encodeURIComponent(returnNo)}` : ''}`,
+              )
+            else
+              navigate(
+                `/wms/system/instructions-results?view=messages${returnNo ? `&returnNo=${encodeURIComponent(returnNo)}` : ''}`,
+              )
           }}
         />
       </Panel>

@@ -1,3 +1,8 @@
+import { toneTextClass } from '@/lib/tone-styles'
+import { EMPTY_TEXT } from '@/lib/typography'
+import { orderWaybills } from '@/lib/outbound-list-match'
+import { orderAllocationTotals } from '@/lib/outbound-derive'
+import { useInventoryState } from '@/hooks/use-inventory-state'
 import { Download } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -26,6 +31,8 @@ import { OutboundMockDialog } from './mock-dialog'
 import { outboundTypes } from './outbound-helpers'
 import { useOutboundRun } from './use-outbound-action'
 
+const ORDER_PARAM_NAMES = { customerId: 'customer' } as const
+
 const STATUSES: OutboundStatus[] = [
   'PENDING_HANDLE',
   'PENDING_PICK',
@@ -42,6 +49,9 @@ export function OutboundOrderListPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const warehouseCode = useSettings((s) => s.warehouseCode)
+  const inventoryState = useInventoryState()
+  const verifications = useDb((s) => s.outboundVerifications)
+  const handovers = useDb((s) => s.outboundHandovers)
   const orders = useDb((s) => s.outboundOrders)
   const customers = useDb((s) => s.customers)
   const channelMasters = useDb((s) => s.channelMasters)
@@ -50,13 +60,16 @@ export function OutboundOrderListPage() {
   const channelByCode = useMemo(() => new Map(channelMasters.map((c) => [c.code, c])), [channelMasters])
   const carrierByCode = useMemo(() => new Map(carrierMasters.map((c) => [c.code, c])), [carrierMasters])
   const run = useOutboundRun()
-  const list = useUrlListState(emptyOrderListFilters, STATUSES)
+  const list = useUrlListState(emptyOrderListFilters, STATUSES, ORDER_PARAM_NAMES)
   const [dialog, setDialog] = useState<'CREATE' | 'MANUAL' | 'MESSAGES'>()
   const [selected, setSelected] = useState<OutboundOrder[]>([])
 
   const filtered = useMemo(
-    () => orders.filter((o) => matchOrder(o, warehouseCode, list.filters)),
-    [orders, warehouseCode, list.filters],
+    () =>
+      orders.filter((o) =>
+        matchOrder(o, warehouseCode, list.filters, { channels: channelMasters, verifications, handovers }),
+      ),
+    [orders, warehouseCode, list.filters, channelMasters, verifications, handovers],
   )
   const rows = useMemo(() => {
     const base = list.tab === 'ALL' ? filtered : filtered.filter((o) => o.status === list.tab)
@@ -131,6 +144,49 @@ export function OutboundOrderListPage() {
       qty('reserved', t('outbound.ui.reserved')),
       qty('shortage', t('outbound.ui.shortage')),
       qty('waiting', t('outbound.ui.waiting')),
+      col.accessor((o) => orderAllocationTotals(inventoryState, o).allocatable, {
+        id: 'allocatable',
+        header: t('alignment.allocatableTotal'),
+        enableSorting: true,
+        meta: { align: 'right' },
+        cell: ({ getValue }) => <Num value={getValue()} />,
+      }),
+      col.accessor((o) => orderAllocationTotals(inventoryState, o).unallocated, {
+        id: 'unallocated',
+        header: t('alignment.unallocatedTotal'),
+        enableSorting: true,
+        meta: { align: 'right' },
+        cell: ({ getValue }) => (
+          <Num value={getValue()} className={getValue() > 0 ? toneTextClass.orange : undefined} />
+        ),
+      }),
+      col.display({
+        id: 'waybillSummary',
+        header: t('alignment.waybill'),
+        cell: ({ row }) => (
+          <span title={orderWaybills(row.original, { verifications, handovers }).join(', ')}>
+            {orderWaybills(row.original, { verifications, handovers })[0] ?? EMPTY_TEXT}
+            {orderWaybills(row.original, { verifications, handovers }).length > 1
+              ? ` +${orderWaybills(row.original, { verifications, handovers }).length - 1}`
+              : ''}
+          </span>
+        ),
+      }),
+      col.accessor('shippedAt', {
+        header: t('alignment.shippedAt'),
+        enableSorting: true,
+        sortFn: 'datetime',
+        cell: ({ row }) => <DateTime value={row.original.shippedAt} />,
+      }),
+      col.display({
+        id: 'cancelInfo',
+        header: t('alignment.cancelInfo'),
+        cell: ({ row }) => (
+          <span>
+            <DateTime value={row.original.cancelledAt} /> {row.original.cancelReason}
+          </span>
+        ),
+      }),
       qty('picked', t('outbound.ui.picked')),
       qty('verified', t('outbound.ui.verified')),
       // 实发未出库时为 undefined，列表按 0 显示，与字段清单「确认时定型」一致
@@ -164,7 +220,18 @@ export function OutboundOrderListPage() {
         cell: ({ getValue }) => <TagLabel meta={{ tone: 'gray', labelKey: `outbound.sources.${getValue()}` }} />,
       }),
     ])
-  }, [carrierByCode, channelByCode, customerCode, customerName, listSearch, navigate, t])
+  }, [
+    carrierByCode,
+    channelByCode,
+    customerCode,
+    customerName,
+    listSearch,
+    navigate,
+    t,
+    inventoryState,
+    verifications,
+    handovers,
+  ])
 
   const operator = useSettings((s) => s.operator)
   const { draft, setDraft } = list
@@ -214,17 +281,62 @@ export function OutboundOrderListPage() {
       }
     >
       <Panel className="p-4">
-        <FilterBar columns={6}
+        <FilterBar
+          columns={6}
           onSearch={list.search}
           onReset={list.reset}
           advanced={
-            <FilterItem label={t('outbound.ui.originalInbound')}>
-              <Input
-                value={draft.inbound}
-                placeholder={t('outbound.ui.inboundPlaceholder')}
-                onChange={(e) => setDraft({ ...draft, inbound: e.target.value })}
-              />
-            </FilterItem>
+            <>
+              <FilterItem label={t('outbound.ui.originalInbound')}>
+                <Input
+                  value={draft.inbound}
+                  placeholder={t('outbound.ui.inboundPlaceholder')}
+                  onChange={(e) => setDraft({ ...draft, inbound: e.target.value })}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.channel')}>
+                <OptionSelect
+                  allOption
+                  value={list.draft.channel}
+                  onValueChange={(v) => list.setDraft({ ...list.draft, channel: v })}
+                  options={channelMasters.map((c) => ({ value: c.code, label: codeNameText(c.code, c.name) }))}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.carrier')}>
+                <OptionSelect
+                  allOption
+                  value={list.draft.carrier}
+                  onValueChange={(v) => list.setDraft({ ...list.draft, carrier: v })}
+                  options={carrierMasters.map((c) => ({ value: c.code, label: codeNameText(c.code, c.name) }))}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.recipient')}>
+                <Input
+                  value={list.draft.recipient}
+                  placeholder={t('common.inputPlaceholder')}
+                  onChange={(e) => list.setDraft({ ...list.draft, recipient: e.target.value })}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.shippedAt')}>
+                <DateRangePickerField
+                  value={{ from: list.draft.shippedFrom, to: list.draft.shippedTo }}
+                  onChange={(r) => list.setDraft({ ...list.draft, shippedFrom: r.from, shippedTo: r.to })}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.waybill')}>
+                <Input
+                  value={list.draft.waybill}
+                  placeholder={t('common.inputPlaceholder')}
+                  onChange={(e) => list.setDraft({ ...list.draft, waybill: e.target.value })}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.cancelledAt')}>
+                <DateRangePickerField
+                  value={{ from: list.draft.cancelledFrom, to: list.draft.cancelledTo }}
+                  onChange={(r) => list.setDraft({ ...list.draft, cancelledFrom: r.from, cancelledTo: r.to })}
+                />
+              </FilterItem>
+            </>
           }
         >
           <FilterItem label={t('outbound.ui.no')}>
@@ -282,32 +394,32 @@ export function OutboundOrderListPage() {
           initialColumnVisibility={{ source: false, recipient: false, phone: false }}
           toolbar={
             <div className="flex flex-wrap items-center gap-2">
-                {selectedAllHandle && (
-                  <Button size="sm" onClick={allocateSelected}>
-                    {t('outbound.ui.listAllocateByOrder')}
-                  </Button>
-                )}
-                {canWaveSelection && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      const r = run({ type: 'WAVE', orderNos: selected.map((o) => o.no) }, (no) =>
-                        t('outbound.ui.toastWave', { no, count: selected.length }),
-                      )
-                      if (r?.no) {
-                        setSelected([])
-                        navigate(`/wms/outbound/waves/${r.no}`)
-                      }
-                    }}
-                  >
-                    {t('outbound.ui.listCreateWave')}
-                  </Button>
-                )}
-                {!selectedAllHandle && !canWaveSelection && (
-                  <span className="text-xs text-muted-foreground">{t('outbound.ui.organizePickHint')}</span>
-                )}
-              </div>
+              {selectedAllHandle && (
+                <Button size="sm" onClick={allocateSelected}>
+                  {t('outbound.ui.listAllocateByOrder')}
+                </Button>
+              )}
+              {canWaveSelection && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const r = run({ type: 'WAVE', orderNos: selected.map((o) => o.no) }, (no) =>
+                      t('outbound.ui.toastWave', { no, count: selected.length }),
+                    )
+                    if (r?.no) {
+                      setSelected([])
+                      navigate(`/wms/outbound/waves/${r.no}`)
+                    }
+                  }}
+                >
+                  {t('outbound.ui.listCreateWave')}
+                </Button>
+              )}
+              {!selectedAllHandle && !canWaveSelection && (
+                <span className="text-xs text-muted-foreground">{t('outbound.ui.organizePickHint')}</span>
+              )}
+            </div>
           }
         />
       </Panel>

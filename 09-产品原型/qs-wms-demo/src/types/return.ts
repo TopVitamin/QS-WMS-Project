@@ -4,22 +4,34 @@ import type { QualityType } from './wms'
 export type ReturnSourceType = 'CUSTOMER' | 'PLATFORM' | 'DELIVERY_FAILED'
 export const RETURN_REJECT_REASON = {
   PACKAGE_SEVERELY_DAMAGED: '外包装严重破损',
+  PRODUCT_DAMAGED: '商品破损/污损',
+  EXPIRED_NEAR: '过期/临期',
+  QUALITY: '质量问题',
+  OTHER: '其他',
   SN_MISMATCH: 'SN核对不一致',
 } as const
 export type ReturnRejectReason = (typeof RETURN_REJECT_REASON)[keyof typeof RETURN_REJECT_REASON]
-export const RETURN_OPERATOR_REJECT_REASONS: ReturnRejectReason[] = [RETURN_REJECT_REASON.PACKAGE_SEVERELY_DAMAGED]
+export const RETURN_OPERATOR_REJECT_REASONS: ReturnRejectReason[] = [
+  RETURN_REJECT_REASON.PACKAGE_SEVERELY_DAMAGED,
+  RETURN_REJECT_REASON.PRODUCT_DAMAGED,
+  RETURN_REJECT_REASON.EXPIRED_NEAR,
+  RETURN_REJECT_REASON.QUALITY,
+  RETURN_REJECT_REASON.OTHER,
+]
 export const RETURN_REJECT_REASON_LABEL_KEYS: Record<ReturnRejectReason, string> = {
   [RETURN_REJECT_REASON.PACKAGE_SEVERELY_DAMAGED]: 'return.receive.rejectReasons.packageSeverelyDamaged',
+  [RETURN_REJECT_REASON.PRODUCT_DAMAGED]: 'alignment.productDamaged',
+  [RETURN_REJECT_REASON.EXPIRED_NEAR]: 'alignment.expiredNear',
+  [RETURN_REJECT_REASON.QUALITY]: 'alignment.qualityProblem',
+  [RETURN_REJECT_REASON.OTHER]: 'alignment.other',
   [RETURN_REJECT_REASON.SN_MISMATCH]: 'return.receive.rejectReasons.snMismatch',
 }
 
 export const isReturnRejectReason = (value: unknown): value is ReturnRejectReason =>
-  value === RETURN_REJECT_REASON.PACKAGE_SEVERELY_DAMAGED || value === RETURN_REJECT_REASON.SN_MISMATCH
+  Object.values(RETURN_REJECT_REASON).includes(value as ReturnRejectReason)
 
-export const isOperatorSelectableReturnRejectReason = (
-  value: unknown,
-): value is typeof RETURN_REJECT_REASON.PACKAGE_SEVERELY_DAMAGED =>
-  value === RETURN_REJECT_REASON.PACKAGE_SEVERELY_DAMAGED
+export const isOperatorSelectableReturnRejectReason = (value: unknown): value is ReturnRejectReason =>
+  RETURN_OPERATOR_REJECT_REASONS.includes(value as ReturnRejectReason)
 
 export type ReturnOrderStatus = 'PENDING_RECEIVE' | 'RECEIVING' | 'PUTAWAYING' | 'COMPLETED' | 'CANCELLED'
 export type ReturnLineStatus = 'PENDING_RECEIVE' | 'RECEIVING' | 'PUTAWAYING' | 'COMPLETED' | 'CANCELLED'
@@ -48,6 +60,8 @@ export interface ReturnOrder {
   /** 上游退货预报号或原出库单号 */
   upstreamNo: string
   originalOutboundNo?: string
+  returnReason?: string
+  creationMethod?: 'FORECAST' | 'DELIVERY_FAILED'
   originalSalesNo?: string
   originalTrackingNo?: string
   platformReturnNo?: string
@@ -76,6 +90,7 @@ export interface ReturnReceiptLine {
   rejectedQty: number
   goodQty: number
   defectQty: number
+  rejectNote?: string
   rejectReason?: string
   batchNo?: string
   productionDate?: string
@@ -112,6 +127,7 @@ export interface ReturnException {
   skuCode: string
   qty: number
   reason?: string
+  rejectNote?: string
   receiptNo: string
   createdAt: string
 }
@@ -143,6 +159,7 @@ export interface ReturnReceiveLineInput {
   goodQty: number
   defectQty: number
   rejectedQty?: number
+  rejectNote?: string
   rejectReason?: ReturnRejectReason
   batchNo?: string
   productionDate?: string
@@ -160,7 +177,20 @@ export interface ReturnReceiptContainerInput {
   lines: ReturnReceiveLineInput[]
 }
 
+export interface ReturnMessage {
+  id: string
+  at: string
+  action: 'CREATE' | 'CANCEL' | 'DELIVERY_FAILED'
+  status: 'ACCEPTED' | 'REJECTED'
+  warehouseCode?: string
+  customerId?: string
+  upstreamNo?: string
+  returnNo?: string
+  errorKey?: string
+}
+
 export interface ReturnData {
+  returnMessages: ReturnMessage[]
   returnOrders: ReturnOrder[]
   returnReceipts: ReturnReceiptRecord[]
   returnExceptions: ReturnException[]

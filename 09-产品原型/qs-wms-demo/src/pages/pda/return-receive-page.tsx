@@ -41,11 +41,9 @@ import {
 } from '@/stores/return-receive-session'
 import { useCurrentWarehouse, useSettings } from '@/stores/settings'
 
-const activeDrafts = (box: ReturnReceiveBox) =>
-  Object.entries(box.drafts).filter(([, d]) => returnDraftActivity(d) > 0)
+const activeDrafts = (box: ReturnReceiveBox) => Object.entries(box.drafts).filter(([, d]) => returnDraftActivity(d) > 0)
 
-const boxQty = (box: ReturnReceiveBox) =>
-  activeDrafts(box).reduce((sum, [, d]) => sum + returnDraftActivity(d), 0)
+const boxQty = (box: ReturnReceiveBox) => activeDrafts(box).reduce((sum, [, d]) => sum + returnDraftActivity(d), 0)
 
 const dropIfEmpty = (session: ReturnReceiveSession, key?: string): ReturnReceiveBox[] =>
   session.boxes.filter((box) => box.key !== key || activeDrafts(box).length > 0)
@@ -110,19 +108,20 @@ export function PdaReturnReceivePage() {
   const total = session.boxes.reduce((sum, box) => sum + boxQty(box), 0)
   const containerCount = session.boxes.filter((b) => activeDrafts(b).length > 0).length
 
-  const masterFor = (skuCode: string) => (order ? masters.find((m) => m.customerId === order.customerId && m.code === skuCode) : undefined)
+  const masterFor = (skuCode: string) =>
+    order ? masters.find((m) => m.customerId === order.customerId && m.code === skuCode) : undefined
   const skuLabel = (code: string) => (order ? (sku(code, order.customerId)?.name ?? code) : code)
   const hasSnMismatch = (lineNo: number, draft: ReturnReceiveDraft) => {
     const line = order?.items.find((item) => item.lineNo === lineNo)
     return Boolean(
       line &&
-        order &&
-        isReturnSerialMismatch(
-          { outboundOrders, outboundVerifications, outboundPickTasks },
-          order,
-          line.skuCode,
-          parseReturnSerialNos(draft.rejectedSerialNos),
-        ),
+      order &&
+      isReturnSerialMismatch(
+        { outboundOrders, outboundVerifications, outboundPickTasks },
+        order,
+        line.skuCode,
+        parseReturnSerialNos(draft.rejectedSerialNos),
+      ),
     )
   }
 
@@ -147,6 +146,7 @@ export function PdaReturnReceivePage() {
         customerId: order.customerId,
         containerNo,
         operator,
+        terminal: 'PDA',
       })
       if (!bound.ok) {
         setMessage({ tone: 'error', text: t(bound.errorKey, bound.params) })
@@ -175,7 +175,10 @@ export function PdaReturnReceivePage() {
     setMessage({
       tone: 'success',
       text: existing
-        ? t('return.receive.containerSwitched', { no: input.bulkPiece ? t('inbound.bulkPiece') : containerNo, qty: boxQty(existing) })
+        ? t('return.receive.containerSwitched', {
+            no: input.bulkPiece ? t('inbound.bulkPiece') : containerNo,
+            qty: boxQty(existing),
+          })
         : t('return.receive.containerBound', { no: input.bulkPiece ? t('inbound.bulkPiece') : containerNo }),
     })
     return true
@@ -200,8 +203,7 @@ export function PdaReturnReceivePage() {
   const setQty = (lineNo: number, field: 'goodQty' | 'defectQty' | 'rejectedQty', value: number) => {
     if (!activeBox) return false
     const draft = activeBox.drafts[lineNo] ?? emptyReturnReceiveDraft()
-    const others =
-      num(draft.goodQty) + num(draft.defectQty) + num(draft.rejectedQty) - num(draft[field])
+    const others = num(draft.goodQty) + num(draft.defectQty) + num(draft.rejectedQty) - num(draft[field])
     if (others + value > (limits[lineNo] ?? 0)) {
       setMessage({ tone: 'error', text: t('return.receive.overRemain') })
       return false
@@ -220,7 +222,9 @@ export function PdaReturnReceivePage() {
     if (activeDrafts(box).length > 0) {
       const ok = await confirm({
         title: t('return.receive.removeContainer'),
-        description: t('return.receive.removeContainerConfirm', { no: box.bulkPiece ? t('inbound.bulkPiece') : box.containerNo }),
+        description: t('return.receive.removeContainerConfirm', {
+          no: box.bulkPiece ? t('inbound.bulkPiece') : box.containerNo,
+        }),
         variant: 'destructive',
       })
       if (!ok) return
@@ -260,7 +264,7 @@ export function PdaReturnReceivePage() {
         setMessage(undefined)
         return true
       }
-      const created = createDeliveryFailedReturn({ outboundNo: code, operator })
+      const created = createDeliveryFailedReturn({ outboundNo: code, operator, terminal: 'PDA' })
       if (created.ok && created.returnNo) {
         toast.success(t('return.pda.createSuccess', { no: created.returnNo }))
         setParams({ no: created.returnNo })
@@ -326,6 +330,18 @@ export function PdaReturnReceivePage() {
         setMessage({ tone: 'error', text: t('return.receive.rejectReasonRequired') })
         return
       }
+      if (
+        drafts.some(
+          ([lineNo, d]) =>
+            num(d.rejectedQty) > 0 &&
+            d.rejectReason === RETURN_REJECT_REASON.OTHER &&
+            !hasSnMismatch(Number(lineNo), d) &&
+            !d.rejectNote?.trim(),
+        )
+      ) {
+        setMessage({ tone: 'error', text: t('alignment.rejectNoteRequired') })
+        return
+      }
       containers.push({
         containerNo: box.containerNo,
         bulkPiece: box.bulkPiece,
@@ -337,6 +353,7 @@ export function PdaReturnReceivePage() {
             goodQty: num(d.goodQty),
             defectQty: num(d.defectQty),
             rejectedQty: num(d.rejectedQty),
+            rejectNote: d.rejectNote,
             rejectReason: hasSnMismatch(line.lineNo, d)
               ? RETURN_REJECT_REASON.SN_MISMATCH
               : isOperatorSelectableReturnRejectReason(d.rejectReason)
@@ -362,7 +379,7 @@ export function PdaReturnReceivePage() {
       confirmText: t('return.receive.submitMany', { count: containers.length }),
     })
     if (!ok) return
-    const result = receiveReturn({ returnNo: order.returnNo, containers, operator })
+    const result = receiveReturn({ returnNo: order.returnNo, containers, operator, terminal: 'PDA' })
     if (!result.ok) {
       setMessage({ tone: 'error', text: t(result.errorKey, result.params) })
       return
@@ -435,17 +452,17 @@ export function PdaReturnReceivePage() {
           label={activeBox ? t('return.receive.scanSku') : t('return.receive.scanContainer')}
           onScan={onScan}
           message={message}
-          candidates={
-            activeBox
-              ? openLines.slice(0, 2).map((l) => ({ value: l.skuCode }))
-              : []
-          }
+          candidates={activeBox ? openLines.slice(0, 2).map((l) => ({ value: l.skuCode })) : []}
         />
 
         {activeBox ? (
           <PdaCard>
             <div className="flex items-center gap-2">
-              {activeBox.bulkPiece ? <Package className="size-5 text-primary" /> : <Box className="size-5 text-primary" />}
+              {activeBox.bulkPiece ? (
+                <Package className="size-5 text-primary" />
+              ) : (
+                <Box className="size-5 text-primary" />
+              )}
               <span className="text-sm text-muted-foreground">{t('return.receive.currentContainer')}</span>
               <span className="ml-auto font-mono text-lg font-semibold">{boxLabel(activeBox)}</span>
             </div>
@@ -459,7 +476,12 @@ export function PdaReturnReceivePage() {
           </PdaCard>
         ) : (
           <div className="flex gap-2">
-            <PdaButton variant="outline" className="flex-1" onClick={() => openBox({ bulkPiece: true })} disabled={hasBulk}>
+            <PdaButton
+              variant="outline"
+              className="flex-1"
+              onClick={() => openBox({ bulkPiece: true })}
+              disabled={hasBulk}
+            >
               <Package className="size-4" />
               {t('inbound.bulkPiece')}
             </PdaButton>
@@ -494,7 +516,11 @@ export function PdaReturnReceivePage() {
                   className={`mt-2 min-h-11 rounded-md border px-3 text-sm ${activeLine === line.lineNo ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground'}`}
                   onClick={() => setActiveLine(line.lineNo)}
                 >
-                  {t(activeLine === line.lineNo ? 'return.receive.packageLineSelected' : 'return.receive.selectPackageLineButton')}
+                  {t(
+                    activeLine === line.lineNo
+                      ? 'return.receive.packageLineSelected'
+                      : 'return.receive.selectPackageLineButton',
+                  )}
                 </button>
               )}
               {!activeBox ? (
@@ -536,13 +562,19 @@ export function PdaReturnReceivePage() {
                             selected={draft.rejectReason === reason}
                             onClick={() => setDraft(line.lineNo, { rejectReason: reason })}
                           >
-                            <span className="text-base font-medium">
-                              {t(RETURN_REJECT_REASON_LABEL_KEYS[reason])}
-                            </span>
+                            <span className="text-base font-medium">{t(RETURN_REJECT_REASON_LABEL_KEYS[reason])}</span>
                           </PdaListItem>
                         ))
                       )}
                     </section>
+                  )}
+                  {draft.rejectReason === RETURN_REJECT_REASON.OTHER && !hasSnMismatch(line.lineNo, draft) && (
+                    <Input
+                      aria-label={t('alignment.rejectNote')}
+                      placeholder={t('alignment.rejectNote')}
+                      value={draft.rejectNote ?? ''}
+                      onChange={(e) => setDraft(line.lineNo, { rejectNote: e.target.value })}
+                    />
                   )}
                   {master?.batchEnabled && (
                     <label className="flex flex-col gap-1">
@@ -581,11 +613,16 @@ export function PdaReturnReceivePage() {
                           required
                           value={draft.expiryDate}
                           onChange={(e) =>
-                            setDraft(line.lineNo, updateExpiryDatePair(draft, 'expiryDate', e.target.value, master.shelfLifeDays))
+                            setDraft(
+                              line.lineNo,
+                              updateExpiryDatePair(draft, 'expiryDate', e.target.value, master.shelfLifeDays),
+                            )
                           }
                         />
                       </label>
-                      <p className="col-span-2 text-xs text-muted-foreground">{t('inventory.expiryDateCalculationHint')}</p>
+                      <p className="col-span-2 text-xs text-muted-foreground">
+                        {t('inventory.expiryDateCalculationHint')}
+                      </p>
                     </>
                   )}
                   {master?.snEnabled && (
@@ -636,29 +673,29 @@ export function PdaReturnReceivePage() {
         {session.boxes.length > 0 && (
           <PdaSection title={t('return.receive.sessionTitle')}>
             {session.boxes.map((box) => (
-              <PdaListItem
-                key={box.key}
-                selectable
-                selected={box.key === session.activeKey}
-                onClick={() => openBox({ containerNo: box.containerNo, bulkPiece: box.bulkPiece })}
-              >
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-base font-semibold">{boxLabel(box)}</span>
-                  <span className="ml-auto text-sm text-muted-foreground">
-                    {t('return.receive.boxLine', { lines: activeDrafts(box).length, qty: boxQty(box) })}
-                  </span>
-                  <button
-                    type="button"
-                    className="flex size-10 items-center justify-center text-muted-foreground"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      void removeBox(box)
-                    }}
-                  >
-                    <X className="size-5" />
-                  </button>
-                </div>
-              </PdaListItem>
+              <div key={box.key} className="flex items-center gap-2">
+                <PdaListItem
+                  className="min-w-0 flex-1"
+                  selectable
+                  selected={box.key === session.activeKey}
+                  onClick={() => openBox({ containerNo: box.containerNo, bulkPiece: box.bulkPiece })}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-base font-semibold">{boxLabel(box)}</span>
+                    <span className="ml-auto text-sm text-muted-foreground">
+                      {t('return.receive.boxLine', { lines: activeDrafts(box).length, qty: boxQty(box) })}
+                    </span>
+                  </div>
+                </PdaListItem>
+                <button
+                  type="button"
+                  aria-label={t('return.receive.removeContainer')}
+                  className="flex size-12 shrink-0 items-center justify-center text-muted-foreground"
+                  onClick={() => void removeBox(box)}
+                >
+                  <X className="size-5" />
+                </button>
+              </div>
             ))}
           </PdaSection>
         )}

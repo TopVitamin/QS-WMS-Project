@@ -1,3 +1,5 @@
+import { EMPTY_TEXT } from '@/lib/typography'
+import { stocktakeDifference } from '@/lib/inventory-list-match'
 import { Download, Plus } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -32,6 +34,7 @@ export function StocktakeListPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const warehouseCode = useSettings((s) => s.warehouseCode)
+  const zones = useDb((s) => s.zoneMasters)
   const counts = useDb((s) => s.inventoryCounts)
   const { sku } = useLookups()
   const list = useUrlListState(emptyStocktakeFilters, STATUSES)
@@ -90,6 +93,32 @@ export function StocktakeListPage() {
       count('skuCount', t('inventory.stocktake.skuCount')),
       count('lineCount', t('inventory.stocktake.lineCount')),
       count('diffCount', t('inventory.stocktake.diffCount')),
+      col.accessor('initiatingZoneCode', { header: t('alignment.initiatingZone') }),
+      col.display({ id: 'countScope', header: t('alignment.countScope'), cell: () => t('alignment.fullCountScope') }),
+      col.display({
+        id: 'countedCount',
+        header: t('alignment.countedCount'),
+        cell: ({ row }) => <Num value={row.original.countedCount} />,
+      }),
+      col.display({
+        id: 'difference',
+        header: t('alignment.difference'),
+        cell: ({ row }) => t(`alignment.diff${stocktakeDifference(row.original)}`),
+      }),
+      col.display({
+        id: 'confirmedBy',
+        header: t('alignment.confirmedBy'),
+        cell: ({ row }) => row.original.confirmedBy ?? EMPTY_TEXT,
+      }),
+      col.display({
+        id: 'cancelledInfo',
+        header: t('alignment.cancelInfo'),
+        cell: ({ row }) => (
+          <span>
+            {row.original.cancelledBy ?? EMPTY_TEXT} <DateTime value={row.original.cancelledAt} />
+          </span>
+        ),
+      }),
       col.accessor('createdBy', { header: t('inventory.stocktake.createdBy') }),
       col.accessor('createdAt', {
         header: t('inventory.stocktake.createdAt'),
@@ -124,7 +153,34 @@ export function StocktakeListPage() {
       }
     >
       <Panel className="p-4">
-        <FilterBar columns={6} onSearch={list.search} onReset={list.reset}>
+        <FilterBar
+          columns={6}
+          onSearch={list.search}
+          onReset={list.reset}
+          advanced={
+            <>
+              {' '}
+              <FilterItem label={t('alignment.initiatingZone')}>
+                <OptionSelect
+                  allOption
+                  value={draft.initiatingZoneCode}
+                  onValueChange={(v) => setDraft({ ...draft, initiatingZoneCode: v })}
+                  options={zones
+                    .filter((z) => z.warehouseCode === warehouseCode)
+                    .map((z) => ({ value: z.code, label: z.name }))}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.difference')}>
+                <OptionSelect
+                  allOption
+                  value={draft.difference}
+                  onValueChange={(v) => setDraft({ ...draft, difference: v })}
+                  options={['YES', 'NO', 'UNFINISHED'].map((v) => ({ value: v, label: t(`alignment.diff${v}`) }))}
+                />
+              </FilterItem>{' '}
+            </>
+          }
+        >
           <FilterItem label={t('inventory.stocktake.no')}>
             <Input
               value={draft.no}

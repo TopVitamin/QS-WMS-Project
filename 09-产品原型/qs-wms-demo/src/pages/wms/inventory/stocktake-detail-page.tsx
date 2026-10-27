@@ -1,3 +1,4 @@
+import { EMPTY_TEXT } from '@/lib/typography'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -155,11 +156,7 @@ export function StocktakeDetailPage() {
         header: t('inventory.stocktake.countedQty'),
         meta: { align: 'right' },
         cell: ({ row }) =>
-          row.original.countedQty === undefined ? (
-            <Empty />
-          ) : (
-            <Num value={row.original.countedQty} />
-          ),
+          row.original.countedQty === undefined ? <Empty /> : <Num value={row.original.countedQty} />,
       }),
       col.accessor((l) => lineDiff(l) ?? 0, {
         id: 'diff',
@@ -360,6 +357,10 @@ export function StocktakeDetailPage() {
             <DescriptionItem label={t('inventory.stocktake.source')}>
               <TagLabel meta={stocktakeSourceMeta[count.source]} />
             </DescriptionItem>
+            <DescriptionItem label={t('alignment.initiatingZone')}>
+              {count.initiatingZoneCode ?? EMPTY_TEXT}
+            </DescriptionItem>
+            <DescriptionItem label={t('alignment.countScope')}>{t('alignment.fullCountScope')}</DescriptionItem>
             <DescriptionItem label={t('inventory.stocktake.createdBy')}>{count.createdBy}</DescriptionItem>
             <DescriptionItem label={t('inventory.stocktake.createdAt')}>
               <DateTime value={count.createdAt} />

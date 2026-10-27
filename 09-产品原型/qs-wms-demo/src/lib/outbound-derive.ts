@@ -1,3 +1,4 @@
+import { deriveBalances } from './inventory-derive'
 import { openTask, taskOrderNos } from '@/mock/outbound-actions'
 import type {
   OutboundData,
@@ -25,10 +26,7 @@ export function outboundConfirmQtyReady(order: OutboundOrder): boolean {
 }
 
 /** 出库单头状态推导（宏观架构 §3.1、出库单主PRD §7.4） */
-export function deriveOutboundOrderStatus(
-  order: OutboundOrder,
-  tasks: OutboundPickTask[],
-): OutboundOrder['status'] {
+export function deriveOutboundOrderStatus(order: OutboundOrder, tasks: OutboundPickTask[]): OutboundOrder['status'] {
   if (order.status === 'SHIPPED' || order.status === 'CANCELLED') return order.status
   const related = tasks.filter((t) => taskOrderNos(t).includes(order.no))
   if (related.length === 0) return 'PENDING_HANDLE'
@@ -101,15 +99,18 @@ export function orderTotals(order: OutboundOrder): OrderLineQty {
 
 /** 与出库单相关的拣货任务：按单、补拣直接关联，波次任务按份额或归属关联 */
 export function orderTasks(db: Pick<OutboundData, 'outboundPickTasks'>, no: string) {
-  return db.outboundPickTasks.filter(
-    (t) => taskOrderNos(t).includes(no) || t.assignments.some((a) => a.orderNo === no),
-  )
+  return db.outboundPickTasks.filter((t) => taskOrderNos(t).includes(no) || t.assignments.some((a) => a.orderNo === no))
 }
 
 /** 波次任务只取本单份额；按单任务取整单 */
 export function taskQtyForOrder(task: OutboundPickTask, no: string) {
   if (task.source !== 'WAVE') return taskTotals(task)
-  const planned = sum(task.lines, (l) => sum(l.shares.filter((p) => p.orderNo === no), (p) => p.qty))
+  const planned = sum(task.lines, (l) =>
+    sum(
+      l.shares.filter((p) => p.orderNo === no),
+      (p) => p.qty,
+    ),
+  )
   const picked = sum(
     task.assignments.filter((a) => a.orderNo === no),
     (a) => a.pickedQty,
@@ -365,7 +366,8 @@ export function shipCheck(order: OutboundOrder, db: ShipCheckDb) {
     assignmentRows.forEach((assignment) => {
       if (
         assignment.activeQty <= 0 ||
-        !db.skuMasters.find((sku) => sku.customerId === order.customerId && sku.code === assignment.line.skuCode)?.snEnabled
+        !db.skuMasters.find((sku) => sku.customerId === order.customerId && sku.code === assignment.line.skuCode)
+          ?.snEnabled
       )
         return
       const serials = serialsByAssignment.get(assignment.id) ?? []
@@ -391,11 +393,27 @@ export function shipCheck(order: OutboundOrder, db: ShipCheckDb) {
       ? { key: 'package' }
       : fbaContainerInvalid
         ? { key: 'fbaContainer' }
-      : undefined
+        : undefined
   return {
     lines,
     orderProblem,
     shipTotal,
     ok: !orderProblem && shipTotal > 0 && lines.every((l) => !l.problem),
   }
+}
+
+export function orderAllocationTotals(s: Parameters<typeof deriveBalances>[0], order: OutboundOrder, now = new Date()) {
+  if (['SHIPPED', 'CANCELLED'].includes(order.status)) return { allocatable: 0, unallocated: 0 }
+  const balances = deriveBalances(s, order.warehouseCode, now)
+  let allocatable = 0
+  let waiting = 0
+  for (const item of order.items) {
+    const left = lineQty(order, item).waiting
+    const available = balances
+      .filter((b) => b.record.customerId === order.customerId && b.record.skuCode === item.skuCode)
+      .reduce((n, b) => n + b.allocatable, 0)
+    waiting += left
+    allocatable += Math.min(left, Math.max(0, available))
+  }
+  return { allocatable, unallocated: Math.max(0, waiting - allocatable) }
 }

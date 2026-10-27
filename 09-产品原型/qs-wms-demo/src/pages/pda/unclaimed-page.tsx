@@ -95,6 +95,7 @@ export function PdaUnclaimedPage() {
       photos,
       requestId,
       operator,
+      terminal: 'PDA',
     })
     setSubmitting(false)
     if (!res.ok) {

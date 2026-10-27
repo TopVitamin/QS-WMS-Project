@@ -104,7 +104,10 @@ export function useReturnFlow() {
     [warehouseCode],
   )
 
-  const run = useCallback((command: OutboundCommand) => useDb.getState().outboundAction(command, operator), [operator])
+  const run = useCallback(
+    (command: OutboundCommand) => useDb.getState().outboundAction(command, operator, 'PDA'),
+    [operator],
+  )
 
   const notice = useCallback(
     (title: string, description?: string) => {

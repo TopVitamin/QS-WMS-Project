@@ -1,12 +1,7 @@
 import type { PutawayRecommendTiming, QualityType } from '@/types/wms'
 
 /** 入库单单据状态（多数由数量派生；已取消由上游取消受理写入后保持终态） */
-export type InboundOrderStatus =
-  | 'PENDING_RECEIVE'
-  | 'RECEIVING'
-  | 'PUTAWAYING'
-  | 'COMPLETED'
-  | 'CANCELLED'
+export type InboundOrderStatus = 'PENDING_RECEIVE' | 'RECEIVING' | 'PUTAWAYING' | 'COMPLETED' | 'CANCELLED'
 
 /** 入库单明细状态（派生；已取消随单收口） */
 export type InboundLineStatus = 'PENDING_RECEIVE' | 'RECEIVING' | 'PUTAWAYING' | 'COMPLETED' | 'CANCELLED'
@@ -36,6 +31,8 @@ export interface InboundOrder {
   warehouseCode: string
   bizType: InboundBizType
   upstreamNo: string
+  messageSource?: string
+  cartonMarks?: string[]
   arrivalMethod?: InboundArrivalMethod
   containerNo?: string
   trackingNos?: string

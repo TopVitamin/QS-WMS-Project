@@ -57,6 +57,7 @@ export interface InventoryCount {
   /** 可选容器范围；为空表示按 SKU 范围盘点。 */
   containerId?: string
   skus: StocktakeSku[]
+  initiatingZoneCode?: string
   source: StocktakeSource
   discoveries: StocktakeDiscovery[]
   remark?: string
@@ -120,7 +121,13 @@ export type InventoryCommand =
       type: 'SUBMIT_MOVE'
       requestId: string
       warehouseCode: string
-      lines: { inventoryId: string; targetLocation: string; targetContainerId?: string; qty: number; serialNos: string[] }[]
+      lines: {
+        inventoryId: string
+        targetLocation: string
+        targetContainerId?: string
+        qty: number
+        serialNos: string[]
+      }[]
     }
   | {
       type: 'REPORT_DISCREPANCY'
@@ -131,7 +138,14 @@ export type InventoryCommand =
       locationCode: string
       sourceNo?: string
     }
-  | { type: 'CREATE_STOCKTAKE'; warehouseCode: string; skus: StocktakeSku[]; containerId?: string; remark?: string }
+  | {
+      type: 'CREATE_STOCKTAKE'
+      warehouseCode: string
+      skus: StocktakeSku[]
+      containerId?: string
+      remark?: string
+      initiatingZoneCode?: string
+    }
   | {
       type: 'CREATE_STOCKTAKE_FROM_DISCREPANCY'
       warehouseCode: string

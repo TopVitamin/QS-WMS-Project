@@ -1,7 +1,9 @@
+import { alignmentZh } from './alignment'
 import { outboundZh } from './outbound'
 import { inventoryZh } from './inventory'
 import { pdaInventoryZh } from './pda-inventory'
 const zhCN = {
+  alignment: alignmentZh,
   outbound: outboundZh,
   app: {
     name: 'QS-WMS',

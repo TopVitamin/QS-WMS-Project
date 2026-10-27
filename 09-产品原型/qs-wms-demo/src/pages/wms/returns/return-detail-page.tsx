@@ -1,3 +1,4 @@
+import { EMPTY_TEXT } from '@/lib/typography'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
@@ -163,24 +164,49 @@ function ReturnDetail({
         header: t('masterSku.name'),
         cell: ({ getValue }) => skuName(getValue()) ?? getValue(),
       }),
-      col.accessor('plannedQty', { header: t('return.columns.plannedQty'), meta: { align: 'right' }, cell: ({ getValue }) => <Num value={getValue()} /> }),
-      col.accessor('receivedQty', { header: t('return.columns.receivedQty'), meta: { align: 'right' }, cell: ({ getValue }) => <Num value={getValue()} /> }),
-      col.accessor('rejectedQty', { header: t('return.columns.rejectedQty'), meta: { align: 'right' }, cell: ({ getValue }) => <Num value={getValue()} /> }),
-      col.accessor('putawayQty', { header: t('return.columns.putawayQty'), meta: { align: 'right' }, cell: ({ getValue }) => <Num value={getValue()} /> }),
+      col.accessor('plannedQty', {
+        header: t('return.columns.plannedQty'),
+        meta: { align: 'right' },
+        cell: ({ getValue }) => <Num value={getValue()} />,
+      }),
+      col.accessor('receivedQty', {
+        header: t('return.columns.receivedQty'),
+        meta: { align: 'right' },
+        cell: ({ getValue }) => <Num value={getValue()} />,
+      }),
+      col.accessor('rejectedQty', {
+        header: t('return.columns.rejectedQty'),
+        meta: { align: 'right' },
+        cell: ({ getValue }) => <Num value={getValue()} />,
+      }),
+      col.accessor('putawayQty', {
+        header: t('return.columns.putawayQty'),
+        meta: { align: 'right' },
+        cell: ({ getValue }) => <Num value={getValue()} />,
+      }),
     ])
   }, [order.sourceType, skuName, t])
 
   const receiptColumns = useMemo(() => {
     const col = createDataColumns<ReturnReceiptRecord>()
     return col.columns([
-      col.accessor('receiptNo', { header: t('return.columns.receiptNo'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
+      col.accessor('receiptNo', {
+        header: t('return.columns.receiptNo'),
+        cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
+      }),
       col.accessor('lines', {
         header: t('common.sku'),
         cell: ({ getValue }) => <Num value={getValue().length} />,
       }),
-      col.accessor('receivedAt', { header: t('return.columns.receivedAt'), cell: ({ getValue }) => <DateTime value={getValue()} /> }),
+      col.accessor('receivedAt', {
+        header: t('return.columns.receivedAt'),
+        cell: ({ getValue }) => <DateTime value={getValue()} />,
+      }),
       col.accessor('operator', { header: t('common.operator') }),
-      col.accessor('stagingLocationCode', { header: t('inventory.location'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
+      col.accessor('stagingLocationCode', {
+        header: t('inventory.location'),
+        cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
+      }),
     ])
   }, [t])
 
@@ -205,18 +231,42 @@ function ReturnDetail({
       }),
       col.accessor('status', {
         header: t('common.status'),
-        cell: ({ row }) => <StatusBadge meta={{ tone: row.original.status === 'COMPLETED' ? 'green' : 'orange', labelKey: `status.putawayOrder.${row.original.status}` }} />,
+        cell: ({ row }) => (
+          <StatusBadge
+            meta={{
+              tone: row.original.status === 'COMPLETED' ? 'green' : 'orange',
+              labelKey: `status.putawayOrder.${row.original.status}`,
+            }}
+          />
+        ),
       }),
-      col.accessor('createdAt', { header: t('common.createdAt'), cell: ({ getValue }) => <DateTime value={getValue()} /> }),
+      col.accessor('createdAt', {
+        header: t('common.createdAt'),
+        cell: ({ getValue }) => <DateTime value={getValue()} />,
+      }),
     ])
   }, [navigate, t])
 
   const exceptionColumns = useMemo(() => {
     const col = createDataColumns<ReturnException>()
     return col.columns([
-      col.accessor('exceptionNo', { header: t('return.columns.exceptionNo'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
-      col.accessor('skuCode', { header: t('common.sku'), cell: ({ getValue }) => <CodeName code={getValue()} name={skuName(getValue())} /> }),
-      col.accessor('qty', { header: t('return.columns.rejectedQty'), meta: { align: 'right' }, cell: ({ getValue }) => <Num value={getValue()} /> }),
+      col.accessor('exceptionNo', {
+        header: t('return.columns.exceptionNo'),
+        cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
+      }),
+      col.accessor('skuCode', {
+        header: t('common.sku'),
+        cell: ({ getValue }) => <CodeName code={getValue()} name={skuName(getValue())} />,
+      }),
+      col.accessor('qty', {
+        header: t('return.columns.rejectedQty'),
+        meta: { align: 'right' },
+        cell: ({ getValue }) => <Num value={getValue()} />,
+      }),
+      col.accessor('rejectNote', {
+        header: t('alignment.rejectNote'),
+        cell: ({ getValue }) => getValue() || <Empty />,
+      }),
       col.accessor('reason', {
         header: t('return.columns.reason'),
         cell: ({ getValue }) => {
@@ -225,7 +275,10 @@ function ReturnDetail({
           return isReturnRejectReason(reason) ? t(RETURN_REJECT_REASON_LABEL_KEYS[reason]) : reason
         },
       }),
-      col.accessor('receiptNo', { header: t('return.columns.receiptNo'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
+      col.accessor('receiptNo', {
+        header: t('return.columns.receiptNo'),
+        cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
+      }),
     ])
   }, [skuName, t])
 
@@ -237,7 +290,13 @@ function ReturnDetail({
 
   return (
     <PageContainer
-      title={<DetailTitle title={t('return.detailTitle')} code={order.returnNo} status={returnOrderStatusMeta[order.status]} />}
+      title={
+        <DetailTitle
+          title={t('return.detailTitle')}
+          code={order.returnNo}
+          status={returnOrderStatusMeta[order.status]}
+        />
+      }
       actions={
         <>
           <Button variant="outline" asChild>
@@ -277,12 +336,21 @@ function ReturnDetail({
         aside={
           <SummaryCard title={t('return.detail.progress')}>
             <SummaryProgress label={t('return.detail.receiptProgress')} {...returnReceiptProgress(order)} />
-            <SummaryProgress label={t('return.detail.putawayProgress')} tone="green" {...returnPutawayProgress(order)} />
+            <SummaryProgress
+              label={t('return.detail.putawayProgress')}
+              tone="green"
+              {...returnPutawayProgress(order)}
+            />
             <SummaryMetrics
               items={[
                 { label: t('return.columns.plannedQty'), value: totalPlanned },
                 { label: t('return.columns.receivedQty'), value: totalReceived, tone: 'blue' },
-                { label: t('return.columns.rejectedQty'), value: totalRejected, tone: 'red', hidden: totalRejected === 0 },
+                {
+                  label: t('return.columns.rejectedQty'),
+                  value: totalRejected,
+                  tone: 'red',
+                  hidden: totalRejected === 0,
+                },
                 { label: t('return.columns.putawayQty'), value: totalPutaway, tone: 'green' },
                 ...(totalFinalShort !== undefined
                   ? [{ label: t('return.detail.finalShortQty'), value: totalFinalShort, tone: 'orange' as const }]
@@ -294,6 +362,12 @@ function ReturnDetail({
       >
         <Section title={t('return.detail.basic')}>
           <Descriptions columns={3}>
+            <DescriptionItem label={t('alignment.creationMethod')}>
+              {t(
+                `alignment.method${order.creationMethod ?? (order.sourceType === 'DELIVERY_FAILED' ? 'DELIVERY_FAILED' : 'FORECAST')}`,
+              )}
+            </DescriptionItem>
+            <DescriptionItem label={t('alignment.returnReason')}>{order.returnReason ?? EMPTY_TEXT}</DescriptionItem>
             <DescriptionItem label={t('return.sourceType')}>
               <TagLabel meta={returnSourceMeta[order.sourceType]} />
             </DescriptionItem>
@@ -362,7 +436,14 @@ function ReturnDetail({
             value: 'items',
             label: t('return.tabs.items'),
             count: order.items.length,
-            content: <DataTable data={order.items} columns={lineColumns} getRowId={(l) => String(l.lineNo)} selectable={false} />,
+            content: (
+              <DataTable
+                data={order.items}
+                columns={lineColumns}
+                getRowId={(l) => String(l.lineNo)}
+                selectable={false}
+              />
+            ),
           },
           {
             value: 'receipts',
@@ -425,4 +506,3 @@ function ReturnDetail({
     </PageContainer>
   )
 }
-

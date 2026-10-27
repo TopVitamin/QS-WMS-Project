@@ -1,3 +1,4 @@
+import { withActionAudit } from '@/lib/action-audit'
 import { useMemo } from 'react'
 import { create } from 'zustand'
 import { applyOutboundAction, outboundAuditRef } from './outbound-actions'
@@ -70,6 +71,8 @@ export interface MockPushInboundInput {
   items?: { skuCode: string; plannedQty: number }[]
   skuCode?: string
   plannedQty?: number
+  messageSource?: string
+  cartonMarks?: string[]
   arrivalMethod?: InboundOrder['arrivalMethod']
   containerNo?: string
   trackingNos?: string
@@ -80,6 +83,7 @@ interface DbActions {
   outboundAction: (
     command: OutboundCommand,
     operator: string,
+    terminal?: 'WEB' | 'PDA',
   ) => { ok: true; no?: string } | { ok: false; errorKey: string; params?: Record<string, string | number> }
   /** 库内动作（品质转换、移库、差异上报、盘点）：管理端与 PDA 共用，terminal 记入流水 */
   inventoryAction: (
@@ -111,11 +115,12 @@ interface DbActions {
     returnNo: string
     containers: ReturnReceiptContainerInput[]
     operator: string
+    terminal?: 'WEB' | 'PDA'
   }) => ActionResult
   /** 管理端确认退货收货完结；未收数量由此定型为最终短少。 */
   closeReturnReceipt: (input: { returnNo: string; operator: string }) => ActionResult
   /** 派送失败退回：扫原 B2C 出库单生成退货单 */
-  createDeliveryFailedReturn: (input: { outboundNo: string; operator: string }) => ActionResult & {
+  createDeliveryFailedReturn: (input: { outboundNo: string; operator: string; terminal?: 'WEB' | 'PDA' }) => ActionResult & {
     returnNo?: string
   }
   /** 重试退货完成结果回传（Demo 只重试已有结果） */
@@ -130,6 +135,7 @@ interface DbActions {
     customerId: string
     containerNo: string
     operator: string
+    terminal?: 'WEB' | 'PDA'
   }) => ActionResult
   /** 容器档案维护 */
   createContainer: (input: CreateContainerInput) => ActionResult
@@ -159,6 +165,7 @@ interface DbActions {
     trackingNo?: string
     platformReturnNo?: string
     originalOutboundNo?: string
+    returnReason?: string
     originalSalesNo?: string
     originalTrackingNo?: string
     remark?: string
@@ -166,7 +173,7 @@ interface DbActions {
   /** 上游取消退货单：仅整单零实收 */
   cancelReturnOrder: (returnNo: string, reason?: string) => ActionResult
   /** 收货提交（两端共用）：一次提交含 1～N 个容器，生成一条收货记录（主 PRD R16） */
-  submitReceipt: (input: { inboundNo: string; containers: ReceiptContainerInput[]; operator: string }) => ActionResult
+  submitReceipt: (input: { inboundNo: string; containers: ReceiptContainerInput[]; operator: string; terminal?: 'WEB' | 'PDA' }) => ActionResult
   /** 管理端收货作业台：单容器封装 */
   submitContainerReceipt: (input: {
     inboundNo: string
@@ -174,6 +181,7 @@ interface DbActions {
     bulkPiece?: boolean
     lines: ContainerReceiptLineInput[]
     operator: string
+    terminal?: 'WEB' | 'PDA'
   }) => ActionResult
   /** PDA 上架：保存落位，只记进度不动库存（上架单主PRD 第三节）；按应上架行号定位 */
   savePutawayLine: (input: {
@@ -183,16 +191,18 @@ interface DbActions {
     qty: number
     serialNos?: string[]
     operator: string
+    terminal?: 'WEB' | 'PDA'
   }) => ActionResult
   /** PDA 上架：撤销一条未提交落位；按实际明细行号定位（同库位同行可有多条 SN 落位） */
-  removePutawayLine: (input: { putawayNo: string; actualLineNo: number; operator: string }) => ActionResult
+  removePutawayLine: (input: { putawayNo: string; actualLineNo: number; operator: string; terminal?: 'WEB' | 'PDA' }) => ActionResult
   /** PDA 上架：提交上架单，暂存库位库存移到目标货位 */
-  submitPutawayOrder: (input: { putawayNo: string; operator: string }) => ActionResult
+  submitPutawayOrder: (input: { putawayNo: string; operator: string; terminal?: 'WEB' | 'PDA' }) => ActionResult
   /** Web 端上架：本次落位逐条保存后整单提交，全部成功才生效；failedIndex 指出第几条落位不过 */
   confirmPutawayEntry: (input: {
     putawayNo: string
     placements: PutawayPlacementInput[]
     operator: string
+    terminal?: 'WEB' | 'PDA'
   }) => ActionResult & { failedIndex?: number }
   /** 新品量方提交（管理端量方弹窗与 PDA 量方屏共用） */
   submitNewSkuMeasure: (input: SubmitNewSkuMeasureInput) => ActionResult & {
@@ -408,7 +418,7 @@ export const useDb = create<DbState>()(
         if (added.length) set({ returnResults: [...added, ...state.returnResults] })
       }
 
-      return {
+      return withActionAudit({
         ...createSeedData(),
         ...createMasterActions(get, set),
         outboundAction: (command, operator) => {
@@ -524,6 +534,8 @@ export const useDb = create<DbState>()(
             warehouseCode: input.warehouseCode,
             bizType: input.bizType,
             upstreamNo: input.upstreamNo.trim(),
+            messageSource: input.messageSource ?? 'OMS Mock',
+            cartonMarks: input.cartonMarks,
             arrivalMethod: input.arrivalMethod,
             containerNo: input.containerNo,
             trackingNos: input.trackingNos,
@@ -946,6 +958,8 @@ export const useDb = create<DbState>()(
             trackingNo: input.trackingNo?.trim() || undefined,
             originalOutboundNo: input.originalOutboundNo?.trim() || undefined,
             platformReturnNo: input.platformReturnNo?.trim() || undefined,
+            returnReason: input.returnReason?.trim() || undefined,
+            creationMethod: 'FORECAST',
             originalSalesNo: input.originalSalesNo?.trim() || undefined,
             originalTrackingNo: input.originalTrackingNo?.trim() || undefined,
             remark: input.remark?.trim() || undefined,
@@ -1153,7 +1167,7 @@ export const useDb = create<DbState>()(
           })
           return { ok: true, record: result.record }
         },
-      }
+      }, get, set)
     },
     {
       name: 'qs-wms-demo-db',
@@ -1206,6 +1220,7 @@ export const useDb = create<DbState>()(
         inboundExceptions: s.inboundExceptions,
         inboundMessages: s.inboundMessages,
         inboundResults: s.inboundResults,
+        returnMessages: s.returnMessages,
         returnOrders: s.returnOrders,
         returnReceipts: s.returnReceipts,
         returnExceptions: s.returnExceptions,

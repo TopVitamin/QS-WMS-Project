@@ -19,6 +19,7 @@ export interface SubmitNewSkuMeasureInput {
   remark?: string
   requestId: string
   operator: string
+  terminal?: 'WEB' | 'PDA'
 }
 
 export type SubmitNewSkuMeasureResult =

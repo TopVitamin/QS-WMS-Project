@@ -201,6 +201,8 @@ export interface StocktakeFilters {
   sku: string
   source: string
   createdBy: string
+  initiatingZoneCode: string
+  difference: string
   createdFrom: string
   createdTo: string
 }
@@ -210,6 +212,8 @@ export const emptyStocktakeFilters: StocktakeFilters = {
   sku: '',
   source: FILTER_ALL,
   createdBy: FILTER_ALL,
+  initiatingZoneCode: FILTER_ALL,
+  difference: FILTER_ALL,
   createdFrom: '',
   createdTo: '',
 }
@@ -220,6 +224,13 @@ export function matchStocktake(c: InventoryCount, f: StocktakeFilters, name: Nam
     (!f.sku.trim() || c.skus.some((k) => matchesKeyword([k.skuCode, name(k.skuCode)], f.sku))) &&
     anyOf(c.source, f.source) &&
     anyOf(c.createdBy, f.createdBy) &&
+    anyOf(c.initiatingZoneCode, f.initiatingZoneCode) &&
+    (f.difference === FILTER_ALL || stocktakeDifference(c) === f.difference) &&
     inDateRange(c.createdAt, f.createdFrom, f.createdTo)
   )
+}
+
+export function stocktakeDifference(c: InventoryCount): 'UNFINISHED' | 'YES' | 'NO' {
+  if (c.lines.some((l) => l.countedQty === undefined)) return 'UNFINISHED'
+  return c.lines.some((l) => l.countedQty !== l.bookQty) ? 'YES' : 'NO'
 }

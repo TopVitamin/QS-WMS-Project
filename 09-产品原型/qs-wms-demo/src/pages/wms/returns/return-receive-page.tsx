@@ -45,11 +45,9 @@ import {
   type ReturnReceiptContainerInput,
 } from '@/types/return'
 
-const activeDrafts = (box: ReturnReceiveBox) =>
-  Object.entries(box.drafts).filter(([, d]) => returnDraftActivity(d) > 0)
+const activeDrafts = (box: ReturnReceiveBox) => Object.entries(box.drafts).filter(([, d]) => returnDraftActivity(d) > 0)
 
-const boxQty = (box: ReturnReceiveBox) =>
-  activeDrafts(box).reduce((sum, [, d]) => sum + returnDraftActivity(d), 0)
+const boxQty = (box: ReturnReceiveBox) => activeDrafts(box).reduce((sum, [, d]) => sum + returnDraftActivity(d), 0)
 
 const dropIfEmpty = (session: ReturnReceiveSession, key?: string): ReturnReceiveBox[] =>
   session.boxes.filter((box) => box.key !== key || activeDrafts(box).length > 0)
@@ -78,13 +76,13 @@ export function ReturnReceivePage() {
     const line = order?.items.find((item) => item.lineNo === lineNo)
     return Boolean(
       line &&
-        order &&
-        isReturnSerialMismatch(
-          { outboundOrders, outboundVerifications, outboundPickTasks },
-          order,
-          line.skuCode,
-          parseReturnSerialNos(draft.rejectedSerialNos),
-        ),
+      order &&
+      isReturnSerialMismatch(
+        { outboundOrders, outboundVerifications, outboundPickTasks },
+        order,
+        line.skuCode,
+        parseReturnSerialNos(draft.rejectedSerialNos),
+      ),
     )
   }
 
@@ -177,11 +175,7 @@ export function ReturnReceivePage() {
       scanResult(false, { tone: 'error', title: t('return.receive.containerRequired') })
       return
     }
-    if (
-      !input.bulkPiece &&
-      containerNo &&
-      isWorkContainerUsedOnReturn(returnReceipts, order.returnNo, containerNo)
-    ) {
+    if (!input.bulkPiece && containerNo && isWorkContainerUsedOnReturn(returnReceipts, order.returnNo, containerNo)) {
       scanResult(false, {
         tone: 'error',
         title: t('return.receive.containerAlreadyUsed', { no: containerNo }),
@@ -220,9 +214,7 @@ export function ReturnReceivePage() {
     scanResult(true, {
       tone: 'success',
       title: t('return.receive.containerBound', { no: input.bulkPiece ? t('inbound.bulkPiece') : containerNo }),
-      detail: existing
-        ? t('return.receive.containerSwitched', { qty: boxQty(existing) })
-        : t('return.receive.scanSku'),
+      detail: existing ? t('return.receive.containerSwitched', { qty: boxQty(existing) }) : t('return.receive.scanSku'),
     })
   }
 
@@ -321,6 +313,18 @@ export function ReturnReceivePage() {
         setFeedback({ tone: 'error', title: t('return.receive.rejectReasonRequired') })
         return
       }
+      if (
+        drafts.some(
+          ([lineNo, d]) =>
+            num(d.rejectedQty) > 0 &&
+            d.rejectReason === RETURN_REJECT_REASON.OTHER &&
+            !hasSnMismatch(Number(lineNo), d) &&
+            !d.rejectNote?.trim(),
+        )
+      ) {
+        setFeedback({ tone: 'error', title: t('alignment.rejectNoteRequired') })
+        return
+      }
       containers.push({
         containerNo: box.containerNo,
         bulkPiece: box.bulkPiece,
@@ -332,6 +336,7 @@ export function ReturnReceivePage() {
             goodQty: num(d.goodQty),
             defectQty: num(d.defectQty),
             rejectedQty: num(d.rejectedQty),
+            rejectNote: d.rejectNote,
             rejectReason: hasSnMismatch(line.lineNo, d)
               ? RETURN_REJECT_REASON.SN_MISMATCH
               : isOperatorSelectableReturnRejectReason(d.rejectReason)
@@ -429,7 +434,11 @@ export function ReturnReceivePage() {
                   </Button>
                 }
               >
-                {activeBox.bulkPiece ? t('inbound.bulkPiece') : <BizCode className="text-2xl">{activeBox.containerNo}</BizCode>}
+                {activeBox.bulkPiece ? (
+                  t('inbound.bulkPiece')
+                ) : (
+                  <BizCode className="text-2xl">{activeBox.containerNo}</BizCode>
+                )}
                 <span className="ml-3 text-base font-normal text-muted-foreground">
                   {t('return.receive.boxSummary', { skus: activeDrafts(activeBox).length, qty: boxQty(activeBox) })}
                 </span>
@@ -452,7 +461,11 @@ export function ReturnReceivePage() {
                     {t('return.receive.bindAction')}
                   </Button>
                   {!hasBulk && (
-                    <Button variant="outline" className="h-14 px-4 text-base" onClick={() => openBox({ bulkPiece: true })}>
+                    <Button
+                      variant="outline"
+                      className="h-14 px-4 text-base"
+                      onClick={() => openBox({ bulkPiece: true })}
+                    >
                       <Package data-icon="inline-start" />
                       {t('inbound.bulkPiece')}
                     </Button>
@@ -546,6 +559,14 @@ export function ReturnReceivePage() {
                         )}
                       </FormField>
                     )}
+                    {draft.rejectReason === RETURN_REJECT_REASON.OTHER && !hasSnMismatch(line.lineNo, draft) && (
+                      <Input
+                        aria-label={t('alignment.rejectNote')}
+                        placeholder={t('alignment.rejectNote')}
+                        value={draft.rejectNote ?? ''}
+                        onChange={(e) => setDraft(line.lineNo, { rejectNote: e.target.value })}
+                      />
+                    )}
                     {master?.batchEnabled && (
                       <FormField label={t('inbound.batchNo')} required>
                         <Input
@@ -577,11 +598,16 @@ export function ReturnReceivePage() {
                             required
                             value={draft.expiryDate}
                             onChange={(e) =>
-                              setDraft(line.lineNo, updateExpiryDatePair(draft, 'expiryDate', e.target.value, master.shelfLifeDays))
+                              setDraft(
+                                line.lineNo,
+                                updateExpiryDatePair(draft, 'expiryDate', e.target.value, master.shelfLifeDays),
+                              )
                             }
                           />
                         </FormField>
-                        <p className="col-span-2 text-xs text-muted-foreground">{t('inventory.expiryDateCalculationHint')}</p>
+                        <p className="col-span-2 text-xs text-muted-foreground">
+                          {t('inventory.expiryDateCalculationHint')}
+                        </p>
                       </>
                     )}
                     {master?.snEnabled && (
@@ -613,9 +639,7 @@ export function ReturnReceivePage() {
                       </>
                     )}
                   </fieldset>
-                  {!activeBox && (
-                    <p className="mt-2 text-sm text-muted-foreground">{t('return.receive.bindHint')}</p>
-                  )}
+                  {!activeBox && <p className="mt-2 text-sm text-muted-foreground">{t('return.receive.bindHint')}</p>}
                   {activeLine === line.lineNo && otherQty[line.lineNo] > 0 && (
                     <p className="mt-2 text-xs text-muted-foreground">
                       {t('return.receive.otherContainers', { qty: otherQty[line.lineNo] })}
@@ -674,8 +698,18 @@ export function ReturnReceivePage() {
               items={[
                 { label: t('return.receive.sessionContainers'), value: totals.containers },
                 { label: t('return.receive.good'), value: totals.good, tone: 'green', hidden: totals.good === 0 },
-                { label: t('return.receive.defect'), value: totals.defect, tone: 'orange', hidden: totals.defect === 0 },
-                { label: t('return.receive.rejected'), value: totals.rejected, tone: 'red', hidden: totals.rejected === 0 },
+                {
+                  label: t('return.receive.defect'),
+                  value: totals.defect,
+                  tone: 'orange',
+                  hidden: totals.defect === 0,
+                },
+                {
+                  label: t('return.receive.rejected'),
+                  value: totals.rejected,
+                  tone: 'red',
+                  hidden: totals.rejected === 0,
+                },
               ]}
             />
 

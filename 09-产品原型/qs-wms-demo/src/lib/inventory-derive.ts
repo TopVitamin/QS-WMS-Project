@@ -292,6 +292,7 @@ export function deriveSkuStocks(s: DeriveState, warehouseCode: string): SkuStock
 export type ExpiryPendingReason = 'COUNTING' | 'ALLOCATED' | 'RESERVED' | 'RETRY'
 
 export interface BalanceRow {
+  daysLeft?: number
   id: string
   record: InventoryRecord
   usage?: LocationUsage
@@ -351,6 +352,7 @@ export function deriveBalances(s: DeriveState, warehouseCode: string, now: Date)
       return {
         id: r.id,
         record: r,
+        daysLeft: r.expiryDate && findMaster(s, r.customerId, r.skuCode)?.expiryEnabled ? Math.round((Date.parse(r.expiryDate.slice(0, 10)) - Date.parse(today)) / 86_400_000) : undefined,
         usage,
         expiry,
         allocated,

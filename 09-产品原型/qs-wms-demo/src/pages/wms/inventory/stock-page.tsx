@@ -298,6 +298,12 @@ export function StockPage() {
         meta: { align: 'right' },
         cell: ({ getValue }) => <Num value={getValue()} />,
       }),
+      col.accessor('daysLeft', {
+        header: t('alignment.daysLeft'),
+        enableSorting: true,
+        meta: { align: 'right' },
+        cell: ({ getValue }) => (getValue() == null ? <Empty /> : <Num value={getValue()!} />),
+      }),
       col.accessor('allocated', {
         header: () => <span title={t('inventory.allocatedHint')}>{t('inventory.allocated')}</span>,
         enableSorting: true,

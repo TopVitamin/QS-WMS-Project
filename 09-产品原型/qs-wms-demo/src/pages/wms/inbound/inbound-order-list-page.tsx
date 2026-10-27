@@ -1,3 +1,4 @@
+import { EMPTY_TEXT } from '@/lib/typography'
 import { Download, Radio } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -167,6 +168,29 @@ export function InboundOrderListPage() {
         header: t('inbound.putawayProgress'),
         cell: ({ row }) => <ProgressCell {...putawayProgress(row.original)} />,
       }),
+      col.accessor('arrivalMethod', {
+        header: t('alignment.arrivalMethod'),
+        cell: ({ row }) =>
+          row.original.arrivalMethod ? t(`enum.arrivalMethod.${row.original.arrivalMethod}`) : EMPTY_TEXT,
+      }),
+      col.accessor('etaAt', {
+        header: t('alignment.etaAt'),
+        enableSorting: true,
+        sortFn: 'datetime',
+        cell: ({ row }) => <DateTime value={row.original.etaAt} />,
+      }),
+      col.accessor('firstArrivalAt', {
+        header: t('alignment.firstArrivalAt'),
+        enableSorting: true,
+        sortFn: 'datetime',
+        cell: ({ row }) => <DateTime value={row.original.firstArrivalAt} />,
+      }),
+      col.accessor('completedAt', {
+        header: t('alignment.completedAt'),
+        enableSorting: true,
+        sortFn: 'datetime',
+        cell: ({ row }) => <DateTime value={row.original.completedAt} />,
+      }),
       col.accessor('createdAt', {
         header: t('common.createdAt'),
         enableSorting: true,
@@ -237,11 +261,36 @@ export function InboundOrderListPage() {
       )}
 
       <Panel className="p-4">
-        <FilterBar columns={6}
+        <FilterBar
+          columns={6}
           onSearch={list.search}
           onReset={list.reset}
           advanced={
             <>
+              <FilterItem label={t('alignment.messageSource')}>
+                <Input
+                  value={draft.messageSource}
+                  placeholder={t('common.inputPlaceholder')}
+                  onChange={(e) => setDraft({ ...draft, messageSource: e.target.value })}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.cartonMark')}>
+                <Input
+                  value={draft.cartonMark}
+                  placeholder={t('common.inputPlaceholder')}
+                  onChange={(e) => setDraft({ ...draft, cartonMark: e.target.value })}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.lineStatus')}>
+                <OptionSelect
+                  allOption
+                  value={draft.lineStatus}
+                  onValueChange={(v) => setDraft({ ...draft, lineStatus: v })}
+                  options={statusTabs
+                    .filter((s) => s !== 'ALL')
+                    .map((s) => ({ value: s, label: t(inboundOrderStatusMeta[s].labelKey) }))}
+                />
+              </FilterItem>
               <FilterItem label={t('inbound.arrivalMethod')}>
                 <OptionSelect
                   allOption

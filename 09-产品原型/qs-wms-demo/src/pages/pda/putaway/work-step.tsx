@@ -163,6 +163,7 @@ function StopWorkspace({ flow, order, stops }: { flow: PutawayFlow; order: Putaw
       planLineNo: line.lineNo,
       qty,
       serialNos: flow.isSn(s.order, line) ? serialNos : undefined,
+      terminal: 'PDA',
       operator: flow.operator,
     })
     if (!res.ok) {
@@ -241,7 +242,13 @@ function StopWorkspace({ flow, order, stops }: { flow: PutawayFlow; order: Putaw
 
     if (!s.arrived) {
       const snLine = openLines.find((l) => flow.serialPool(s.order, l).includes(code))
-      const sku = snLine?.skuCode ?? flow.resolveSkuIn(s.order, code, openLines.map((l) => l.skuCode))
+      const sku =
+        snLine?.skuCode ??
+        flow.resolveSkuIn(
+          s.order,
+          code,
+          openLines.map((l) => l.skuCode),
+        )
       const done = sku ? undefined : placedSku()
       if (done) return fail(t('pdaPutaway.errSkuDone', { sku: done }))
       if (here.location === NO_SUGGESTED_STOP) {
@@ -262,7 +269,11 @@ function StopWorkspace({ flow, order, stops }: { flow: PutawayFlow; order: Putaw
       return ok(t('pdaPutaway.okBatch', { batch: batchLine.batchNo }), 'info')
     }
 
-    const sku = flow.resolveSkuIn(s.order, code, here.lines.map((l) => l.skuCode))
+    const sku = flow.resolveSkuIn(
+      s.order,
+      code,
+      here.lines.map((l) => l.skuCode),
+    )
     if (sku) {
       const candidates = here.lines.filter((l) => l.skuCode === sku)
       if (candidates.every((l) => flow.isSn(s.order, l))) return fail(t('pdaPutaway.errNeedSn', { sku }))
@@ -271,7 +282,11 @@ function StopWorkspace({ flow, order, stops }: { flow: PutawayFlow; order: Putaw
       return bump(s, line)
     }
 
-    const elsewhere = flow.resolveSkuIn(s.order, code, openLines.map((l) => l.skuCode))
+    const elsewhere = flow.resolveSkuIn(
+      s.order,
+      code,
+      openLines.map((l) => l.skuCode),
+    )
     if (elsewhere) {
       const where = s.stops.find((x) => x.lines.some((l) => l.skuCode === elsewhere))?.location
       return fail(

@@ -46,6 +46,7 @@ export function ReceiveContainerStep({ flow }: { flow: ReceiveFlow }) {
         customerId: order.customerId,
         containerNo,
         operator,
+      terminal: 'PDA',
       })
       if (!bound.ok) {
         setMessage({ tone: 'error', text: t(bound.errorKey, bound.params) })

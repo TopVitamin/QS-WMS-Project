@@ -6,6 +6,7 @@ export interface ReturnReceiveDraft {
   defectQty: string
   rejectedQty: string
   rejectReason: string
+  rejectNote: string
   batchNo: string
   productionDate: string
   expiryDate: string
@@ -19,6 +20,7 @@ export const emptyReturnReceiveDraft = (): ReturnReceiveDraft => ({
   defectQty: '',
   rejectedQty: '',
   rejectReason: '',
+  rejectNote: '',
   batchNo: '',
   productionDate: '',
   expiryDate: '',
@@ -43,7 +45,5 @@ export const parseReturnSerialNos = (value: string) =>
     .filter(Boolean)
 
 /** 本行可收上限：预计 − 已收 − 已拒 − 其他容器已录 */
-export const returnLineLimit = (
-  line: ReturnOrderLine,
-  otherContainersQty: number,
-) => Math.max(0, line.plannedQty - line.receivedQty - line.rejectedQty - otherContainersQty)
+export const returnLineLimit = (line: ReturnOrderLine, otherContainersQty: number) =>
+  Math.max(0, line.plannedQty - line.receivedQty - line.rejectedQty - otherContainersQty)

@@ -74,12 +74,11 @@ export function useVerifyFlow() {
   const liveOf = useCallback(
     (order: OutboundOrder) => {
       const db = useDb.getState()
-      const session =
-        normalizeVerifySession(
-          order,
-          db.outboundVerifications.filter((v) => v.orderNo === order.no && !v.deleted),
-          usePdaOutboundSession.getState().verify[pdaSessionKey(warehouseCode, order.no)],
-        )
+      const session = normalizeVerifySession(
+        order,
+        db.outboundVerifications.filter((v) => v.orderNo === order.no && !v.deleted),
+        usePdaOutboundSession.getState().verify[pdaSessionKey(warehouseCode, order.no)],
+      )
       return { session, rows: verifyRows(db, order, session.lines) }
     },
     [warehouseCode],
@@ -90,12 +89,16 @@ export function useVerifyFlow() {
       resolveInboundSkuScan(code, skuCodes, {
         ownerCode: customerCode(order.customerId),
         skuBarcodes: skuBarcodes.filter((b) => b.status === 'ENABLED'),
-        primaryBarcode: (s) => skuMasters.find((m) => m.customerId === order.customerId && m.code === s)?.primaryBarcode,
+        primaryBarcode: (s) =>
+          skuMasters.find((m) => m.customerId === order.customerId && m.code === s)?.primaryBarcode,
       }),
     [customerCode, skuBarcodes, skuMasters],
   )
 
-  const run = useCallback((command: OutboundCommand) => useDb.getState().outboundAction(command, operator), [operator])
+  const run = useCallback(
+    (command: OutboundCommand) => useDb.getState().outboundAction(command, operator, 'PDA'),
+    [operator],
+  )
 
   const notice = useCallback(
     (title: string, description?: string) => {

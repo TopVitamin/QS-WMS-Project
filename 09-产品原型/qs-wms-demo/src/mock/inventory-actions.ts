@@ -182,6 +182,7 @@ export function applyInventoryAction(
     discoveries: StocktakeDiscovery[],
     remark?: string,
     containerId?: string,
+    initiatingZoneCode?: string,
   ) => {
     if (!skus.length) reject('skuEmpty')
     if (new Set(skus.map((k) => `${k.customerId}::${k.skuCode}`)).size !== skus.length) reject('skuEmpty')
@@ -207,6 +208,7 @@ export function applyInventoryAction(
       warehouseCode,
       containerId,
       skus,
+      initiatingZoneCode,
       source,
       discoveries,
       remark: remark?.trim() || undefined,
@@ -408,7 +410,7 @@ export function applyInventoryAction(
         break
       }
       case 'CREATE_STOCKTAKE': {
-        resultNo = createStocktake(c.warehouseCode, c.skus, 'PLAN', [], c.remark, c.containerId)
+        resultNo = createStocktake(c.warehouseCode, c.skus, 'PLAN', [], c.remark, c.containerId, c.initiatingZoneCode)
         break
       }
       case 'CREATE_STOCKTAKE_FROM_DISCREPANCY': {

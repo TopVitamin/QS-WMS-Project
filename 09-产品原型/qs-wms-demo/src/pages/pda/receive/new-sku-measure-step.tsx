@@ -109,6 +109,7 @@ export function ReceiveNewSkuStep({ flow }: { flow: ReceiveFlow }) {
       remark: remark.trim() || undefined,
       requestId,
       operator,
+      terminal: 'PDA',
     })
     setSubmitting(false)
     if (!res.ok) {

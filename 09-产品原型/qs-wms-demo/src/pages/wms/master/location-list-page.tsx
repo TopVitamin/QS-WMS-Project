@@ -24,6 +24,7 @@ import {
   ZONE_TYPE_I18N,
 } from '@/lib/location-master'
 import { codeNameText } from '@/lib/typography'
+import { useSettings } from '@/stores/settings'
 import { useDb } from '@/mock/db'
 import type { LocationMaster, UsageStatus, ZoneType } from '@/types/wms'
 
@@ -55,6 +56,7 @@ function matchLocation(row: LocationMaster, filters: Filters): boolean {
 export function LocationListPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const currentWarehouse = useSettings((s) => s.warehouseCode)
   const locationMasters = useDb((s) => s.locationMasters)
   const warehouseMasters = useDb((s) => s.warehouseMasters)
   const zoneMasters = useDb((s) => s.zoneMasters)
@@ -70,8 +72,10 @@ export function LocationListPage() {
   }, [draft.warehouseCode, zoneMasters])
 
   const rows = useMemo(() => {
-    return sortByUpdatedAtDesc(locationMasters.filter((l) => matchLocation(l, filters)))
-  }, [locationMasters, filters])
+    return sortByUpdatedAtDesc(
+      locationMasters.filter((l) => l.warehouseCode === currentWarehouse && matchLocation(l, filters)),
+    )
+  }, [locationMasters, filters, currentWarehouse])
 
   const columns = useMemo(() => {
     const warehouseName = (code: string) => warehouseMasters.find((x) => x.code === code)?.name
@@ -131,7 +135,13 @@ export function LocationListPage() {
         meta: { label: t('masterLocation.remark') },
         cell: ({ getValue }) => {
           const v = getValue() as string | undefined
-          return v ? <span className="block max-w-40 truncate" title={v}>{v}</span> : <Empty />
+          return v ? (
+            <span className="block max-w-40 truncate" title={v}>
+              {v}
+            </span>
+          ) : (
+            <Empty />
+          )
         },
       }),
       col.display({

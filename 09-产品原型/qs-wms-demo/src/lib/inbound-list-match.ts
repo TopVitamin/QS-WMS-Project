@@ -2,6 +2,9 @@ import { FILTER_ALL } from '@/lib/master-data'
 import type { InboundArrivalMethod, InboundOrder } from '@/types/inbound'
 
 export interface InboundListFilters {
+  messageSource: string
+  cartonMark: string
+  lineStatus: string
   inboundNo: string
   customerId: string
   bizType: string
@@ -16,6 +19,9 @@ export interface InboundListFilters {
 }
 
 export const emptyInboundListFilters: InboundListFilters = {
+  messageSource: '',
+  cartonMark: '',
+  lineStatus: FILTER_ALL,
   inboundNo: '',
   customerId: FILTER_ALL,
   bizType: FILTER_ALL,
@@ -47,17 +53,39 @@ function matchesInboundNo(order: InboundOrder, raw: string): boolean {
 }
 
 /** 列表筛选：对齐字段详细稿「可筛选」列 + 顶栏仓库 */
-export function matchInboundListFilters(order: InboundOrder, warehouseCode: string, filters: InboundListFilters): boolean {
+export function matchInboundListFilters(
+  order: InboundOrder,
+  warehouseCode: string,
+  filters: InboundListFilters,
+): boolean {
   if (order.warehouseCode !== warehouseCode) return false
   if (!matchesInboundNo(order, filters.inboundNo)) return false
+  if (
+    filters.messageSource.trim() &&
+    !(order.messageSource ?? '').toLowerCase().includes(filters.messageSource.trim().toLowerCase())
+  )
+    return false
+  if (
+    filters.cartonMark.trim() &&
+    !order.cartonMarks?.some((mark) => mark.toLowerCase().includes(filters.cartonMark.trim().toLowerCase()))
+  )
+    return false
+  if (filters.lineStatus !== FILTER_ALL && !order.items.some((l) => l.status === filters.lineStatus)) return false
   if (filters.customerId !== FILTER_ALL && order.customerId !== filters.customerId) return false
   if (filters.bizType !== FILTER_ALL && order.bizType !== filters.bizType) return false
-  if (filters.upstreamNo && !order.upstreamNo.toLowerCase().includes(filters.upstreamNo.trim().toLowerCase())) return false
+  if (filters.upstreamNo && !order.upstreamNo.toLowerCase().includes(filters.upstreamNo.trim().toLowerCase()))
+    return false
   if (filters.arrivalMethod !== FILTER_ALL && order.arrivalMethod !== filters.arrivalMethod) return false
-  if (filters.containerNo && !(order.containerNo ?? '').toLowerCase().includes(filters.containerNo.trim().toLowerCase())) {
+  if (
+    filters.containerNo &&
+    !(order.containerNo ?? '').toLowerCase().includes(filters.containerNo.trim().toLowerCase())
+  ) {
     return false
   }
-  if (filters.trackingNo && !(order.trackingNos ?? '').toLowerCase().includes(filters.trackingNo.trim().toLowerCase())) {
+  if (
+    filters.trackingNo &&
+    !(order.trackingNos ?? '').toLowerCase().includes(filters.trackingNo.trim().toLowerCase())
+  ) {
     return false
   }
   if (!matchDateRange(order.createdAt, filters.createdFrom, filters.createdTo)) return false

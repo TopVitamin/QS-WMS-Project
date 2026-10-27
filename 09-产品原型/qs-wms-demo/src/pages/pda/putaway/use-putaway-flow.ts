@@ -157,7 +157,7 @@ export function usePutawayFlow() {
         variant: 'destructive',
       })
       if (!ok) return
-      const res = removePutawayLine({ putawayNo: order.putawayNo, actualLineNo: line.lineNo, operator })
+      const res = removePutawayLine({ putawayNo: order.putawayNo, actualLineNo: line.lineNo, operator, terminal: 'PDA' })
       if (!res.ok) void notice(t('pdaPutaway.undo'), t(res.errorKey))
     },
     [confirm, notice, operator, removePutawayLine, t],

@@ -40,18 +40,34 @@ export function ReceiveSubmitStep({ flow }: { flow: ReceiveFlow }) {
     if (invalid) {
       void flow.notice(
         t('pdaReceive.submitBlocked'),
-        t('pdaReceive.lineInvalid', { box: flow.boxLabel(invalid.box), sku: invalid.skuCode, reason: t(invalid.errorKey) }),
+        t('pdaReceive.lineInvalid', {
+          box: flow.boxLabel(invalid.box),
+          sku: invalid.skuCode,
+          reason: t(invalid.errorKey),
+        }),
       )
       return
     }
     const res = flow.submitReceipt({
       inboundNo: order.inboundNo,
+      terminal: 'PDA',
       operator: flow.operator,
       containers: chosen.map((b) => ({
         containerNo: b.containerNo,
         bulkPiece: b.bulkPiece,
         lines: b.lines.map(
-          ({ skuCode, goodQty, defectQty, rejectedQty, rejectReason, batchNo, productionDate, expiryDate, goodSerialNos, defectSerialNos }) => ({
+          ({
+            skuCode,
+            goodQty,
+            defectQty,
+            rejectedQty,
+            rejectReason,
+            batchNo,
+            productionDate,
+            expiryDate,
+            goodSerialNos,
+            defectSerialNos,
+          }) => ({
             skuCode,
             goodQty,
             defectQty,
@@ -72,9 +88,7 @@ export function ReceiveSubmitStep({ flow }: { flow: ReceiveFlow }) {
     }
     doneRef.current = true
     beep(true)
-    toast.success(
-      t('pdaReceive.submitSuccess', { boxes: chosen.length, received, rejected: totals.rejected }),
-    )
+    toast.success(t('pdaReceive.submitSuccess', { boxes: chosen.length, received, rejected: totals.rejected }))
     session.removeBoxes(chosen.map((b) => b.key))
     const updated = getInbound(order.inboundNo)
     if (!updated || !canReceiveInbound(updated)) {
@@ -115,8 +129,12 @@ export function ReceiveSubmitStep({ flow }: { flow: ReceiveFlow }) {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className={cn('text-base font-semibold', !b.bulkPiece && 'font-mono')}>{flow.boxLabel(b)}</span>
-                    <span className="text-sm text-muted-foreground">{t('pdaReceive.lineCount', { count: b.lines.length })}</span>
+                    <span className={cn('text-base font-semibold', !b.bulkPiece && 'font-mono')}>
+                      {flow.boxLabel(b)}
+                    </span>
+                    <span className="text-sm text-muted-foreground">
+                      {t('pdaReceive.lineCount', { count: b.lines.length })}
+                    </span>
                   </div>
                   <QtyTriple lines={b.lines} />
                 </div>

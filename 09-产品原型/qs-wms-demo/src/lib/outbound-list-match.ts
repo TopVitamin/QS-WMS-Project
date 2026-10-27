@@ -1,5 +1,12 @@
 import { FILTER_ALL } from '@/lib/master-data'
-import type { OutboundOrder, OutboundPickTask, OutboundPutback, OutboundWave } from '@/types/outbound'
+import type {
+  OutboundOrder,
+  OutboundPickTask,
+  OutboundPutback,
+  OutboundWave,
+  OutboundVerification,
+  OutboundHandover,
+} from '@/types/outbound'
 
 /** 出库四个列表的筛选匹配：顶栏仓库 + 各 Demo PRD 列表页 FilterBar 表 */
 
@@ -35,6 +42,14 @@ export interface OrderListFilters {
   createdFrom: string
   createdTo: string
   inbound: string
+  channel: string
+  carrier: string
+  recipient: string
+  waybill: string
+  shippedFrom: string
+  shippedTo: string
+  cancelledFrom: string
+  cancelledTo: string
 }
 export const emptyOrderListFilters: OrderListFilters = {
   no: '',
@@ -44,8 +59,35 @@ export const emptyOrderListFilters: OrderListFilters = {
   createdFrom: '',
   createdTo: '',
   inbound: '',
+  channel: FILTER_ALL,
+  carrier: FILTER_ALL,
+  recipient: '',
+  waybill: '',
+  shippedFrom: '',
+  shippedTo: '',
+  cancelledFrom: '',
+  cancelledTo: '',
 }
-export function matchOrder(o: OutboundOrder, warehouseCode: string, f: OrderListFilters) {
+export interface OrderListContext {
+  channels?: { code: string; carrierCode: string }[]
+  verifications?: OutboundVerification[]
+  handovers?: OutboundHandover[]
+}
+export function orderWaybills(o: OutboundOrder, context: OrderListContext): string[] {
+  return [
+    ...new Set(
+      [
+        ...(context.verifications ?? []).filter((v) => v.orderNo === o.no && !v.deleted).map((v) => v.trackingNo),
+      ].filter((v): v is string => Boolean(v)),
+    ),
+  ]
+}
+export function matchOrder(
+  o: OutboundOrder,
+  warehouseCode: string,
+  f: OrderListFilters,
+  context: OrderListContext = {},
+) {
   return (
     o.warehouseCode === warehouseCode &&
     matchesDocNo(o.no, f.no) &&
@@ -53,7 +95,13 @@ export function matchOrder(o: OutboundOrder, warehouseCode: string, f: OrderList
     anyOf(o.type, f.type) &&
     anyOf(o.customerId, f.customerId) &&
     inDateRange(o.createdAt, f.createdFrom, f.createdTo) &&
-    (!f.inbound.trim() || contains(o.originalInboundNo, f.inbound))
+    (!f.inbound.trim() || contains(o.originalInboundNo, f.inbound)) &&
+    (f.channel === FILTER_ALL || o.channelCode === f.channel) &&
+    (f.carrier === FILTER_ALL || context.channels?.find((c) => c.code === o.channelCode)?.carrierCode === f.carrier) &&
+    (!f.recipient.trim() || contains(o.recipient, f.recipient) || contains(o.phone, f.recipient)) &&
+    (!f.waybill.trim() || orderWaybills(o, context).some((v) => contains(v, f.waybill))) &&
+    inDateRange(o.shippedAt, f.shippedFrom, f.shippedTo) &&
+    inDateRange(o.cancelledAt, f.cancelledFrom, f.cancelledTo)
   )
 }
 

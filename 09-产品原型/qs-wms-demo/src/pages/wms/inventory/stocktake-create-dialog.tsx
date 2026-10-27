@@ -100,14 +100,7 @@ export function StocktakeCreateDialog({
         warehouseCode,
         selected,
       ),
-    [
-      inventoryCounts,
-      outboundPickTasks,
-      outboundPutbacks,
-      putawayOrders,
-      selected,
-      warehouseCode,
-    ],
+    [inventoryCounts, outboundPickTasks, outboundPutbacks, putawayOrders, selected, warehouseCode],
   )
   const isSelected = (k: StocktakeSku) => selected.some((s) => keyOf(s) === keyOf(k))
   const toggle = (k: StocktakeSku, checked: boolean) =>
@@ -130,8 +123,15 @@ export function StocktakeCreateDialog({
   const submit = () => {
     setShowErrors(true)
     if (!selected.length || blockers.length) return
-    const result = run({ type: 'CREATE_STOCKTAKE', warehouseCode, skus: selected, remark }, (no) =>
-      t('inventory.stocktake.createSuccess', { no }),
+    const result = run(
+      {
+        type: 'CREATE_STOCKTAKE',
+        warehouseCode,
+        skus: selected,
+        remark,
+        initiatingZoneCode: zone === FILTER_ALL ? undefined : zone,
+      },
+      (no) => t('inventory.stocktake.createSuccess', { no }),
     )
     if (result?.no) {
       onClose()

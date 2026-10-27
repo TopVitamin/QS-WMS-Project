@@ -39,7 +39,7 @@ export function PutawayDoneStep({ flow }: { flow: PutawayFlow }) {
     })
     if (!ok) return
     doneRef.current = true
-    const res = flow.submitPutawayOrder({ putawayNo: order.putawayNo, operator: flow.operator })
+    const res = flow.submitPutawayOrder({ putawayNo: order.putawayNo, terminal: 'PDA', operator: flow.operator })
     if (!res.ok) {
       doneRef.current = false
       void flow.notice(t('pdaPutaway.submit'), t(res.errorKey))

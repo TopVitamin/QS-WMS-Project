@@ -131,6 +131,13 @@ export function PutawayListPage() {
         meta: { align: 'right' },
         cell: ({ getValue }) => <Num value={getValue()} />,
       }),
+      col.accessor((p) => planQty(p) - submittedQty(p), {
+        id: 'pendingQty',
+        header: t('alignment.pendingQty'),
+        enableSorting: true,
+        meta: { align: 'right' },
+        cell: ({ getValue }) => <Num value={getValue()} />,
+      }),
       col.accessor('createdAt', {
         header: t('common.createdAt'),
         enableSorting: true,
@@ -185,7 +192,8 @@ export function PutawayListPage() {
       }
     >
       <Panel className="p-4">
-        <FilterBar columns={6}
+        <FilterBar
+          columns={6}
           onSearch={list.search}
           onReset={list.reset}
           advanced={

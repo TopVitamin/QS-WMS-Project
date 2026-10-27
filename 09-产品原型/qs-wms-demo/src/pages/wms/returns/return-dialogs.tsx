@@ -47,6 +47,7 @@ export function ReturnForecastDialog({
   const [originalOutboundNo, setOriginalOutboundNo] = useState('')
   const [originalSalesNo, setOriginalSalesNo] = useState('')
   const [originalTrackingNo, setOriginalTrackingNo] = useState('')
+  const [returnReason, setReturnReason] = useState('')
   const [remark, setRemark] = useState('')
   const [error, setError] = useState<string>()
 
@@ -63,6 +64,7 @@ export function ReturnForecastDialog({
       sourceType,
       upstreamNo,
       skuCode: selectedSku,
+      returnReason,
       plannedQty: Number(plannedQty),
       trackingNo,
       platformReturnNo,
@@ -149,6 +151,13 @@ export function ReturnForecastDialog({
               value={originalTrackingNo}
               placeholder={t('common.inputPlaceholder')}
               onChange={(e) => setOriginalTrackingNo(e.target.value)}
+            />
+          </FormField>
+          <FormField label={t('alignment.returnReason')}>
+            <Input
+              value={returnReason}
+              onChange={(e) => setReturnReason(e.target.value)}
+              placeholder={t('common.inputPlaceholder')}
             />
           </FormField>
           <FormField label={t('return.forecast.remark')} span="full">
@@ -300,10 +309,7 @@ export function ReturnReceiptCloseDialog({
   onConfirm: () => void
 }) {
   const { t } = useTranslation()
-  const lines = useMemo(
-    () => (order ? order.items.filter((line) => returnLineUnreceived(line) > 0) : []),
-    [order],
-  )
+  const lines = useMemo(() => (order ? order.items.filter((line) => returnLineUnreceived(line) > 0) : []), [order])
   const totalShort = lines.reduce((sum, line) => sum + returnLineUnreceived(line), 0)
   const columns = useMemo(() => {
     const col = createDataColumns<(typeof lines)[number]>()
@@ -341,11 +347,11 @@ export function ReturnReceiptCloseDialog({
           showColumnSettings={false}
           paginate={false}
         />
-        <p className="text-sm text-muted-foreground">
-          {t('return.detail.receiptCloseTotal', { count: totalShort })}
-        </p>
+        <p className="text-sm text-muted-foreground">{t('return.detail.receiptCloseTotal', { count: totalShort })}</p>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="outline" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
           <Button onClick={onConfirm}>{t('return.detail.receiptClose')}</Button>
         </DialogFooter>
       </DialogContent>

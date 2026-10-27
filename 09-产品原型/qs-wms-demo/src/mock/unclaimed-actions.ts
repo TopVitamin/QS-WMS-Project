@@ -13,6 +13,7 @@ export interface RegisterUnclaimedInput {
   photos?: string[]
   requestId: string
   operator: string
+  terminal?: 'WEB' | 'PDA'
 }
 
 export type RegisterUnclaimedResult =

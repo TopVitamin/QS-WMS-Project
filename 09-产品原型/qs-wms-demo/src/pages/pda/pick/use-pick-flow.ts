@@ -118,7 +118,10 @@ export function usePickFlow() {
     [warehouseCode],
   )
 
-  const run = useCallback((command: OutboundCommand) => useDb.getState().outboundAction(command, operator), [operator])
+  const run = useCallback(
+    (command: OutboundCommand) => useDb.getState().outboundAction(command, operator, 'PDA'),
+    [operator],
+  )
 
   /** 确认下架：每次新的确认标识，重复提交同一标识不会再扣库存 */
   const pick = useCallback(

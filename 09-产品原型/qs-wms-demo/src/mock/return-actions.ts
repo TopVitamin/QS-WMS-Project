@@ -343,6 +343,7 @@ export function applyReturnReceipt(
       }
       if ((line.rejectedQty ?? 0) > 0) {
         if (!isReturnRejectReason(line.rejectReason)) return { ok: false, errorKey: 'return.error.rejectReason' }
+        if (line.rejectReason === RETURN_REJECT_REASON.OTHER && !line.rejectNote?.trim()) return { ok: false, errorKey: 'alignment.rejectNoteRequired' }
         if ((line.rejectReason === RETURN_REJECT_REASON.SN_MISMATCH) !== hasSnMismatch) {
           return { ok: false, errorKey: 'return.error.rejectReason' }
         }
@@ -394,6 +395,7 @@ export function applyReturnReceipt(
       goodQty: line.goodQty,
       defectQty: line.defectQty,
       rejectReason: (line.rejectedQty ?? 0) > 0 ? line.rejectReason : undefined,
+      rejectNote: (line.rejectedQty ?? 0) > 0 ? line.rejectNote?.trim() : undefined,
       batchNo: line.batchNo?.trim() || undefined,
       productionDate: line.productionDate,
       expiryDate: line.expiryDate,
@@ -441,6 +443,7 @@ export function applyReturnReceipt(
         skuCode: l.skuCode,
         qty: l.rejectedQty,
         reason: l.rejectReason,
+        rejectNote: l.rejectNote,
         receiptNo,
         createdAt: at,
       })

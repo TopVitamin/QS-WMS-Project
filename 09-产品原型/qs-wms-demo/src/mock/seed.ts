@@ -323,7 +323,17 @@ export function createSeedData(): SeedData {
     serialNos?: string[]
   }) => {
     if (row.qty <= 0) return
-    const key = [row.warehouseCode, row.locationCode, row.customerId, row.skuCode, row.qualityType, row.containerId ?? '', row.batchNo ?? '', row.productionDate ?? '', row.expiryDate ?? ''].join('::')
+    const key = [
+      row.warehouseCode,
+      row.locationCode,
+      row.customerId,
+      row.skuCode,
+      row.qualityType,
+      row.containerId ?? '',
+      row.batchNo ?? '',
+      row.productionDate ?? '',
+      row.expiryDate ?? '',
+    ].join('::')
     const idx = inventoryIndex.get(key)
     if (idx !== undefined) {
       const prev = inventory[idx]
@@ -386,7 +396,11 @@ export function createSeedData(): SeedData {
       ;(['GOOD', 'DEFECTIVE'] as const).forEach((qualityType) => {
         const qty = qualityType === 'GOOD' ? line.goodQty : line.defectQty
         const done = receiptPutaways
-          .filter((p) => (p.containerId ?? containerIdOf(p.warehouseCode, p.containerNo)) === containerId && p.qualityType === qualityType)
+          .filter(
+            (p) =>
+              (p.containerId ?? containerIdOf(p.warehouseCode, p.containerNo)) === containerId &&
+              p.qualityType === qualityType,
+          )
           .flatMap((p) =>
             p.actualLines.filter((a) => {
               const plan = p.planLines.find((candidate) => candidate.lineNo === a.planLineNo)
@@ -432,10 +446,13 @@ export function createSeedData(): SeedData {
   })
   const splitContainerIds = new Set(
     [...containerLocations]
-      .filter(([id, locationsForContainer]) =>
-        completedContainerIds.has(id) &&
-        putawayOrders.filter((order) => (order.containerId ?? containerIdOf(order.warehouseCode, order.containerNo)) === id).every((order) => order.status === 'COMPLETED') &&
-        locationsForContainer.size > 1,
+      .filter(
+        ([id, locationsForContainer]) =>
+          completedContainerIds.has(id) &&
+          putawayOrders
+            .filter((order) => (order.containerId ?? containerIdOf(order.warehouseCode, order.containerNo)) === id)
+            .every((order) => order.status === 'COMPLETED') &&
+          locationsForContainer.size > 1,
       )
       .map(([id]) => id),
   )
@@ -488,6 +505,7 @@ export function createSeedData(): SeedData {
     inboundExceptions,
     inboundMessages,
     inboundResults,
+    returnMessages: [],
     returnOrders: [],
     returnReceipts: [],
     returnExceptions: [],
@@ -505,6 +523,16 @@ export function createSeedData(): SeedData {
   beforeOutbound.containers = createContainerSeed(beforeOutbound)
   const withOutbound = playOutboundSeedFlows(beforeOutbound)
   withOutbound.returnOrders = createReturnSeed(withOutbound)
+  withOutbound.returnMessages = withOutbound.returnOrders.map((order, index) => ({
+    id: `RMSG-20261019-${String(index + 1).padStart(4, '0')}`,
+    at: order.createdAt,
+    action: order.sourceType === 'DELIVERY_FAILED' ? 'DELIVERY_FAILED' : 'CREATE',
+    status: 'ACCEPTED',
+    warehouseCode: order.warehouseCode,
+    customerId: order.customerId,
+    upstreamNo: order.upstreamNo,
+    returnNo: order.returnNo,
+  }))
   const seeded = playInventorySeedFlows(withOutbound)
   return {
     ...seeded,

@@ -1,3 +1,6 @@
+import { returnCreationMethod } from '@/lib/return-list-match'
+import { returnReceiptProgress, returnPutawayProgress } from '@/lib/return-derive'
+import { ReturnReceiptCloseDialog } from './return-dialogs'
 import { Download, Radio, Truck } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -5,7 +8,7 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DateRangePickerField } from '@/components/biz/date-range-picker-field'
-import { CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
+import { CodeName, DateTime, DocNo, Empty, Num, ProgressCell } from '@/components/biz/display'
 import { FilterBar, FilterItem } from '@/components/biz/filter-bar'
 import { OptionSelect } from '@/components/biz/option-select'
 import { PageContainer, Panel } from '@/components/biz/page-container'
@@ -36,6 +39,9 @@ export function ReturnListPage() {
   const { customerCode, customerName } = useLookups()
   const list = useUrlListState(emptyReturnListFilters, STATUSES)
   const { draft, setDraft, filters } = list
+  const closeReceipt = useDb((s) => s.closeReturnReceipt)
+  const operator = useSettings((s) => s.operator)
+  const [closeOrder, setCloseOrder] = useState<ReturnOrder>()
   const [forecastOpen, setForecastOpen] = useState(false)
   const [deliveryFailedOpen, setDeliveryFailedOpen] = useState(false)
 
@@ -56,24 +62,29 @@ export function ReturnListPage() {
   const columns = useMemo(() => {
     const col = createDataColumns<ReturnOrder>()
     const qty = (id: 'planned' | 'received' | 'rejected' | 'putaway', header: string) =>
-      col.accessor((o) => {
-        if (id === 'planned') return sumReturnLines(o, (l) => l.plannedQty)
-        if (id === 'received') return sumReturnLines(o, (l) => l.receivedQty)
-        if (id === 'rejected') return sumReturnLines(o, (l) => l.rejectedQty)
-        return sumReturnLines(o, (l) => l.putawayQty)
-      }, {
-        id,
-        header,
-        meta: { align: 'right' },
-        cell: ({ getValue }) => <Num value={getValue()} />,
-      })
+      col.accessor(
+        (o) => {
+          if (id === 'planned') return sumReturnLines(o, (l) => l.plannedQty)
+          if (id === 'received') return sumReturnLines(o, (l) => l.receivedQty)
+          if (id === 'rejected') return sumReturnLines(o, (l) => l.rejectedQty)
+          return sumReturnLines(o, (l) => l.putawayQty)
+        },
+        {
+          id,
+          header,
+          meta: { align: 'right' },
+          cell: ({ getValue }) => <Num value={getValue()} />,
+        },
+      )
     return col.columns([
       col.accessor('returnNo', {
         header: t('return.returnNo'),
         enableHiding: false,
         meta: { pin: 'left' },
         cell: ({ getValue }) => (
-          <DocNo onClick={() => navigate(`/wms/returns/orders/${getValue()}`, { state: { listSearch: list.listSearch } })}>
+          <DocNo
+            onClick={() => navigate(`/wms/returns/orders/${getValue()}`, { state: { listSearch: list.listSearch } })}
+          >
             {getValue()}
           </DocNo>
         ),
@@ -107,6 +118,23 @@ export function ReturnListPage() {
       qty('received', t('return.columns.receivedQty')),
       qty('rejected', t('return.columns.rejectedQty')),
       qty('putaway', t('return.columns.putawayQty')),
+      col.display({
+        id: 'creationMethod',
+        header: t('alignment.creationMethod'),
+        cell: ({ row }) => t(`alignment.method${returnCreationMethod(row.original)}`),
+      }),
+      col.accessor('originalSalesNo', { header: t('alignment.originalSalesNo') }),
+      col.accessor('returnReason', { header: t('alignment.returnReason') }),
+      col.display({
+        id: 'receiptProgress',
+        header: t('alignment.receiptProgress'),
+        cell: ({ row }) => <ProgressCell {...returnReceiptProgress(row.original)} />,
+      }),
+      col.display({
+        id: 'putawayProgress',
+        header: t('alignment.putawayProgress'),
+        cell: ({ row }) => <ProgressCell {...returnPutawayProgress(row.original)} />,
+      }),
       col.accessor('createdAt', {
         header: t('common.createdAt'),
         enableSorting: true,
@@ -120,6 +148,15 @@ export function ReturnListPage() {
         cell: ({ row }) => (
           <RowActions
             actions={[
+              {
+                key: 'closeReceipt',
+                label: t('return.detail.receiptClose'),
+                hidden:
+                  row.original.status !== 'RECEIVING' ||
+                  Boolean(row.original.receiveClosedAt) ||
+                  sumReturnLines(row.original, (l) => l.receivedQty) <= 0,
+                onClick: () => setCloseOrder(row.original),
+              },
               {
                 key: 'receive',
                 label: t('return.receive.action'),
@@ -164,7 +201,75 @@ export function ReturnListPage() {
       }
     >
       <Panel className="p-4">
-        <FilterBar columns={6} onSearch={list.search} onReset={list.reset}>
+        <FilterBar
+          columns={6}
+          onSearch={list.search}
+          onReset={list.reset}
+          advanced={
+            <>
+              {' '}
+              <FilterItem label={t('alignment.returnForecast')}>
+                <Input
+                  value={draft.upstreamNo}
+                  placeholder={t('common.inputPlaceholder')}
+                  onChange={(e) => setDraft({ ...draft, upstreamNo: e.target.value })}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.creationMethod')}>
+                <OptionSelect
+                  allOption
+                  value={draft.creationMethod}
+                  onValueChange={(v) => setDraft({ ...draft, creationMethod: v })}
+                  options={['FORECAST', 'DELIVERY_FAILED'].map((v) => ({ value: v, label: t(`alignment.method${v}`) }))}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.returnReason')}>
+                <OptionSelect
+                  allOption
+                  value={draft.returnReason}
+                  onValueChange={(v) => setDraft({ ...draft, returnReason: v })}
+                  options={[...new Set(orders.map((o) => o.returnReason).filter((v): v is string => Boolean(v)))].map(
+                    (v) => ({ value: v, label: v }),
+                  )}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.originalSalesNo')}>
+                <Input
+                  value={draft.originalSalesNo}
+                  placeholder={t('common.inputPlaceholder')}
+                  onChange={(e) => setDraft({ ...draft, originalSalesNo: e.target.value })}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.originalOutboundNo')}>
+                <Input
+                  value={draft.originalOutboundNo}
+                  placeholder={t('common.inputPlaceholder')}
+                  onChange={(e) => setDraft({ ...draft, originalOutboundNo: e.target.value })}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.originalTrackingNo')}>
+                <Input
+                  value={draft.originalTrackingNo}
+                  placeholder={t('common.inputPlaceholder')}
+                  onChange={(e) => setDraft({ ...draft, originalTrackingNo: e.target.value })}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.platformReturnNo')}>
+                <Input
+                  value={draft.platformReturnNo}
+                  placeholder={t('common.inputPlaceholder')}
+                  onChange={(e) => setDraft({ ...draft, platformReturnNo: e.target.value })}
+                />
+              </FilterItem>
+              <FilterItem label={t('alignment.completedAt')}>
+                <DateRangePickerField
+                  value={{ from: draft.completedFrom, to: draft.completedTo }}
+                  onChange={(r) => setDraft({ ...draft, completedFrom: r.from, completedTo: r.to })}
+                />
+              </FilterItem>{' '}
+            </>
+          }
+        >
           <FilterItem label={t('return.returnNo')}>
             <Input
               value={draft.returnNo}
@@ -172,11 +277,11 @@ export function ReturnListPage() {
               onChange={(e) => setDraft({ ...draft, returnNo: e.target.value })}
             />
           </FilterItem>
-          <FilterItem label={t('return.upstreamNo')}>
+          <FilterItem label={t('return.trackingNo')}>
             <Input
-              value={draft.upstreamNo}
-              placeholder={t('return.filters.upstreamNoPlaceholder')}
-              onChange={(e) => setDraft({ ...draft, upstreamNo: e.target.value })}
+              value={draft.trackingNo}
+              placeholder={t('alignment.waybill')}
+              onChange={(e) => setDraft({ ...draft, trackingNo: e.target.value })}
             />
           </FilterItem>
           <FilterItem label={t('common.customer')}>
@@ -225,6 +330,20 @@ export function ReturnListPage() {
         <ReturnDeliveryFailedDialog
           onClose={() => setDeliveryFailedOpen(false)}
           onCreated={(no) => navigate(`/wms/returns/orders/${no}`)}
+        />
+      )}
+      {closeOrder && (
+        <ReturnReceiptCloseDialog
+          order={closeOrder}
+          onClose={() => setCloseOrder(undefined)}
+          onConfirm={() => {
+            const result = closeReceipt({ returnNo: closeOrder.returnNo, operator })
+            if (!result.ok) toast.error(t(result.errorKey, result.params))
+            else {
+              toast.success(t('return.detail.receiptCloseSuccess'))
+              setCloseOrder(undefined)
+            }
+          }}
         />
       )}
     </PageContainer>

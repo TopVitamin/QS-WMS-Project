@@ -516,7 +516,7 @@ export function createMasterActions(get: () => DbState, set: (patch: Partial<DbS
       const barcode = input.barcode.trim()
       if (!barcode) return { ok: false, errorKey: 'masterSku.error.required' }
       const all = get().skuBarcodes
-      const dup = all.find((b) => b.barcode === barcode && b.id !== input.id)
+      const dup = all.find((b) => b.ownerCode === input.ownerCode && b.barcode === barcode && b.id !== input.id)
       if (dup) return { ok: false, errorKey: 'masterSku.error.duplicateBarcode' }
 
       const now = nowIso()

@@ -425,6 +425,16 @@ export interface MasterPushMessage {
 }
 
 export interface AuditLog {
+  actionName?: string
+  module?: 'INBOUND' | 'OUTBOUND' | 'INVENTORY' | 'MASTER' | 'INTEGRATION' | 'RETURN' | 'SYSTEM'
+  result?: 'SUCCESS' | 'REJECTED' | 'PARTIAL'
+  jobNo?: string
+  terminal?: 'WEB' | 'PDA' | 'SYSTEM'
+  warehouseCode?: string
+  customerId?: string
+  resultParams?: Record<string, string | number>
+  resultNote?: string
+  changeSummary?: string
   id: string
   refType: AuditRefType
   refNo: string
