@@ -3,7 +3,7 @@
 > **版本**：WMS-V0.7  
 > **更新时间**：2026-10-14  
 > **定位**：入库单 Demo 实现的**共用层**：路由、类型与派生、字段映射、组件与 UI 规范、跨端走查、i18n、代码索引。页面级规则见同目录[列表页](入库单前端Demo版PRD_列表页.md)、[详情页](入库单前端Demo版PRD_详情页.md)、[收货与双端](入库单前端Demo版PRD_收货与双端.md)、[弹窗与 Mock](入库单前端Demo版PRD_弹窗与Mock.md)。  
-> **业务真源**：[《入库单主PRD》](../入库单主PRD.md)（§6.4 状态—功能矩阵）；布局见[《入库单页面骨架》](../入库单页面骨架.md)。
+> **业务依据**：[《入库单主PRD》](../入库单主PRD.md)（§6.4 状态—功能矩阵）；布局见[《入库单页面骨架》](../入库单页面骨架.md)。
 
 **与 ERP 采购订单 Demo 套件对照**：采购拆为列表 / 详情 / 新增编辑 / 弹窗与 Mock **四份**；入库单一期**无管理端新增、编辑页**（主 PRD R01），故本套件为 **列表 + 详情 + 收货与双端 + 弹窗与 Mock + 本公共篇**——建单仅 [弹窗与 Mock §4](入库单前端Demo版PRD_弹窗与Mock.md) 的 Demo 推单。
 
@@ -56,7 +56,7 @@
 | 概念 | 存储值（建议） |
 | --- | --- |
 | 单据状态 | `PENDING_RECEIVE` / `RECEIVING` / `PUTAWAYING` / `COMPLETED` / `CANCELLED` |
-| 明细状态 | `PENDING_RECEIVE` / `RECEIVING` / `PUTAWAYING` / `COMPLETED` / `CANCELLED`（随单收口） |
+| 明细状态 | `PENDING_RECEIVE` / `RECEIVING` / `PUTAWAYING` / `COMPLETED` / `CANCELLED`（随单收尾） |
 | 已取消 | 一期纳入；仅限零实收，由 OMS Mock 下发取消并受理（主PRD第6节） |
 | 收货完结 | `NOT_CONFIRMED` / `CONFIRMED` |
 | 业务类型 | `NORMAL` / `TRANSFER` |

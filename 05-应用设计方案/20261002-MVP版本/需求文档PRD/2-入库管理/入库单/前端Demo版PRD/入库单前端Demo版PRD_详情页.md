@@ -94,7 +94,7 @@
 | 上架进度 | `SummaryProgress` green，`putawayProgress(order)`：已上架 / 实收；实收为 0 显示 `-` |
 | 数量清单 | `SummaryMetrics`：SKU 种类、预计数量、实收数量（blue）、拒收数量（red，0 时隐藏）、未收数量（>0 时 orange）、已上架（green） |
 
-进度显示取整百分比 + `done / total`（R13 详情汇总卡口径）。
+进度显示取整百分比 + `done / total`（R13 详情汇总卡规则）。
 
 ---
 

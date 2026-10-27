@@ -30,7 +30,7 @@
 
 页面底部不放其他链接按钮。
 
-## 3. 查询区 FilterBar（`columns={6}`，5 常显 + 1 advanced）
+## 3. 查询区 FilterBar（`columns={6}`，5 常显 + 7 advanced）
 
 `draft` 与 URL 双状态：输入改 `draft`，点查询写 URL 参数并回第一页；重置清空筛选，保留当前状态页签。
 
@@ -42,6 +42,12 @@
 | 货主 | 常显 | `OptionSelect` 含全部，选项 `编码 名称` | 精确 | `customer` | `common.selectPlaceholder` |
 | 创建时间 | 常显 | `DateRangePickerField` | 范围 | `createdFrom`、`createdTo` | `outbound.ui.createdRangePlaceholder` |
 | 引用原入库单号 | advanced | `Input` | 包含；非采购退货单不命中 | `inbound` | `outbound.ui.inboundPlaceholder` |
+| 物流渠道 | advanced | `OptionSelect` 含全部 | 精确 | `channel` | `common.selectPlaceholder` |
+| 物流承运商 | advanced | `OptionSelect` 含全部 | 精确 | `carrier` | `common.selectPlaceholder` |
+| 收件人 | advanced | `Input` | 姓名/电话包含 | `recipient` | `outbound.ui.recipientPlaceholder` |
+| 确认出库时间 | advanced | `DateRangePickerField` | 范围 | `shippedFrom`、`shippedTo` | `outbound.ui.shippedRangePlaceholder` |
+| 运单号 | advanced | `Input` | 包含 | `waybill` | `outbound.ui.waybillPlaceholder` |
+| 取消时间 | advanced | `DateRangePickerField` | 范围 | `cancelledFrom`、`cancelledTo` | `outbound.ui.cancelledRangePlaceholder` |
 
 不设仓库筛选（顶栏决定）、不设状态筛选（`StatusTabs` 决定）。匹配函数 `matchOutboundOrderFilters` 写在 `lib/outbound-list-match.ts`。
 
@@ -61,12 +67,17 @@
 | 4 | 订单品种类型 | `orderComposition(o)` | `<TagLabel meta={outboundCompositionMeta[v]}>`：单品单件 / 单品多件 / 多品混合 | — |
 | 5 | 物流渠道 | `channelCode` | `<CodeName>` 查 `channelMasters` | — |
 | 6 | 物流承运商 | 渠道关联 `carrierCode` | `<CodeName>` 查 `carrierMasters` | — |
-| 7 | 货主 | `customerId` | `<CodeName>`，`max-w-52` | — |
-| 8～13 | 需求、预占、缺货、待拣、已拣、已复核 | `orderTotals(o).*` | `<Num>`；其他出库预占/缺货显示 `<Empty/>` | `align:'right'`，可排序 |
-| 14 | 实发 | `orderTotals(o).shipped ?? 0` | `<Num>` | `align:'right'`，可排序 |
-| 15 | 创建时间 | `createdAt` | `<DateTime>` | 可排序 |
-| 16 | 上游指令号 | `upstreamNo` | 文本；空为 `<Empty/>` | 默认显示 |
-| 17～19 | 收货人、联系电话、订单来源 | `recipient` / `phone` / `source` | 文本或 `<TagLabel>` | 默认隐藏，列设置可打开 |
+| 7 | 运单号（摘要） | `waybillSummary(o)` | 首个运单号；多个显示 `+N` | 默认显示；空为 `<Empty/>` |
+| 8 | 货主 | `customerId` | `<CodeName>`，`max-w-52` | — |
+| 9～12 | 需求、预占、缺货、待拣 | `orderTotals(o).*` | `<Num>`；其他出库预占/缺货显示 `<Empty/>` | `align:'right'`，可排序 |
+| 13～14 | 可分配总量、待分配总量 | `orderTotals(o).allocatable / unallocated` | `<Num>`；待分配大于 0 时橙色 | `align:'right'`，可排序 |
+| 15～16 | 已拣、已复核 | `orderTotals(o).*` | `<Num>` | `align:'right'`，可排序 |
+| 17 | 实发 | `orderTotals(o).shipped ?? 0` | `<Num>` | `align:'right'`，可排序 |
+| 18 | 创建时间 | `createdAt` | `<DateTime>` | 可排序 |
+| 19 | 确认出库时间 | `shippedAt` | `<DateTime>`；未出库为 `<Empty/>` | 可排序 |
+| 20 | 取消信息 | `cancelledAt` / `cancelReason` | 时间 + 原因摘要；未取消为空 | 默认显示 |
+| 21 | 上游指令号 | `upstreamNo` | 文本；空为 `<Empty/>` | 默认显示 |
+| 22～24 | 收货人、联系电话、订单来源 | `recipient` / `phone` / `source` | 文本或 `<TagLabel>` | 默认隐藏，列设置可打开 |
 
 不设操作列。
 
@@ -93,7 +104,7 @@ B2C 单在待处理时既可只勾 1 张按单拣，也可勾多张组波；FBA 
 ## 8. 列表页自检
 
 1. 页头按钮顺序与显示条件符合 §2；无「查看库存」等游离按钮。
-2. 筛选 5 常显 + 1 advanced，写入 URL，刷新后保留。
+2. 筛选 5 常显 + 7 advanced，写入 URL，刷新后保留。
 3. 状态页签数量之和等于全部（AC23）。
 4. 数字列右对齐、可排序；货主显示编码 + 名称。
 5. 只有待处理 B2C 可勾选；不满足条件时「组波批量拣货」不出现。

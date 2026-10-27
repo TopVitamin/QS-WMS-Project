@@ -1,7 +1,7 @@
 # 上架单前端Demo版PRD
 
-> 用途：在 `qs-wms-demo` 实现[《上架单主PRD》](上架单主PRD.md)的**管理端查询与 Web 端上架**；说明路由、组件、派生口径、Mock 与走查。不重复业务规则与验收表。
-> 布局真源：[《上架单页面骨架》](上架单页面骨架.md)。字段真源：[《上架单（详细稿）》](../../../字段清单合集/02-入库管理/上架单/上架单（详细稿）.tsv)。PDA 保存与提交见[《PDA上架前端Demo版PRD》](../../7-PDA作业端/上架作业/PDA上架前端Demo版PRD.md)，PDA、Web 端上架读写同一份 `putawayOrders`，共用保存、撤销、提交动作。
+> 用途：在 `qs-wms-demo` 实现[《上架单主PRD》](上架单主PRD.md)的**管理端查询与 Web 端上架**；说明路由、组件、派生规则、Mock 与走查。不重复业务规则与验收表。
+> 布局依据：[《上架单页面骨架》](上架单页面骨架.md)。字段依据：[《上架单（详细稿）》](../../../字段清单合集/02-入库管理/上架单/上架单（详细稿）.tsv)。PDA 保存与提交见[《PDA上架前端Demo版PRD》](../../7-PDA作业端/上架作业/PDA上架前端Demo版PRD.md)，PDA、Web 端上架读写同一份 `putawayOrders`，共用保存、撤销、提交动作。
 > 版本：WMS-V0.4｜日期：2026-10-21｜状态：演示已走查（2026-10-21）。V0.2 走查修订：管理端不展示「已录」、按 `planLineNo` 派生。V0.3：详情改为与入库单相同的「概览卡 + 多页签」并增加操作日志页签；新增 Web 端上架录入页（第六节）。V0.4（2026-10-21）：Web 端上架改为作业台（第六节），商品列与收货作业台共用组件。
 
 **样式与组件**：[《QS-WMS 前端设计与开发规范》](../../../../../09-产品原型/qs-wms-demo/docs/02-设计规范.md)、[《业务组件与主数据页面》](../../../../../09-产品原型/qs-wms-demo/docs/03-业务组件与主数据页面.md)。**布局与占位须符合[需求文档 PRD / AGENTS.md](../../AGENTS.md)「布局硬规则」一节**。列表参照 `inbound-order-list-page.tsx`（StatusTabs + 双 Panel），详情参照 `inbound-order-detail-page.tsx`（概览卡 + 多页签）；子表列共用 `putaway-line-columns.tsx`。
@@ -47,7 +47,7 @@
 
 PDA 的 `savePutawayLine` 按 `planLineNo` 定位、`removePutawayLine` 按实际明细行号 `actualLineNo` 定位（见[PDA上架前端Demo版PRD](../../7-PDA作业端/上架作业/PDA上架前端Demo版PRD.md) §7），不能再按 `skuCode` 合并；同SKU两个批次的应上架行必须各落各的，同库位同行的多条 SN 落位逐条撤销。
 
-## 三、派生口径（`lib/putaway.ts`）
+## 三、派生规则（`lib/putaway.ts`）
 
 | 名称 | 公式 | 用于 |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ PDA 的 `savePutawayLine` 按 `planLineNo` 定位、`removePutawayLine` 按实�
 | 6 | 容器号 | `<BizCode>`；空值显示 `putaway.noContainer`（无容器收货） | — |
 | 7 | 货主 | 编码小字 + 名称 | truncate |
 | 8 | SKU数 | `<Num>` | `align: 'right'` |
-| 9～10 | 应上架、已上架 | `<Num>` | `align: 'right'` |
+| 9～11 | 应上架、已上架、待上架 | `<Num>` | `align: 'right'`；待上架为应上架−已上架 |
 | 12 | 创建时间 | `<DateTime>` | 可排序 |
 | 13 | 提交时间 | `<DateTime>`（空值自动显示 `-`） | 可排序 |
 | 14 | 操作 | 见下 | `pin: 'right'` |

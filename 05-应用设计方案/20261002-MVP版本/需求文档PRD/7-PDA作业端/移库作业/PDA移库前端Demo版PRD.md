@@ -33,4 +33,4 @@
 | 整次失败 | `pdaMove.atomicFailed` | 存在失败行，本次移库未生效 | Move failed. No lines were applied. |
 | 放弃草稿确认 | `pdaMove.confirmPhysicalRestored` | 将删除 n 行未提交的移库。请确认实物已全部放回源位。 | This removes n unsubmitted lines. Confirm all items were returned to source locations. |
 
-走查：单行和多行移库、不同源／目标库位、批次、SN、后续行命中其他货主、暂存位、已分配上限、盘点中、待核对提示、重复提交、保存草稿后刷新、一行失败时整次不生效。验证每行源减目标增成对、SKU三量不变，管理端能立即查询同一MV记录。
+走查：单行和多行移库、不同源／目标库位、批次、SN、后续行命中其他货主、暂存位、已分配上限、盘点中、待核对提示、重复提交、保存草稿后刷新、一行失败时整次不生效。验证每行源减目标增成对、SKU三个数量不变，管理端能立即查询同一MV记录。

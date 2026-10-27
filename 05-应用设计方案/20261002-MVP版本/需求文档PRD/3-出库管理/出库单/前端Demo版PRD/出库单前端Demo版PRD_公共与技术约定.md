@@ -3,7 +3,7 @@
 > **版本**：WMS-V0.2  
 > **更新时间**：2026-10-15  
 > **定位**：出库单 Demo 实现的**共用层**：路由、类型与派生、动作、组件与 UI 规范、动作可见性、跨端走查、i18n、代码索引。页面级规则见同目录[列表页](出库单前端Demo版PRD_列表页.md)、[详情页](出库单前端Demo版PRD_详情页.md)、[弹窗与 Mock](出库单前端Demo版PRD_弹窗与Mock.md)。
-> **业务真源**：[《出库单主PRD》](../出库单主PRD.md)（§6.4 状态—功能矩阵）；布局见[《出库单页面骨架》](../出库单页面骨架.md)。
+> **业务依据**：[《出库单主PRD》](../出库单主PRD.md)（§6.4 状态—功能矩阵）；布局见[《出库单页面骨架》](../出库单页面骨架.md)。
 
 **样式与组件（必读）**：
 
@@ -67,6 +67,8 @@
 | --- | --- | --- |
 | `OutboundOrder.messageId` | `string?` | 接单消息标识，详情「上游消息标识」直接读，不再从处理记录反查 |
 | `OutboundOrder.cancelledAt` | `string?` | 取消受理时间，操作日志与列表排序用 |
+| `OutboundOrder.shippedAt` | `string?` | 确认出库时间，列表「确认出库时间」与导出用 |
+| `OutboundOrder.waybillSummary` | `string?` | 页面派生：复核记录运单号首个 + 数量；不落库 |
 
 不新增出库单版本字段以外的状态字段；`version` 只供 Mock 校验，不在详情展示。
 
@@ -76,8 +78,9 @@
 
 | 函数 | 公式 / 规则 | 用于 |
 | --- | --- | --- |
-| `orderTotals(order)` | 各行需求、预占、缺货（非其他出库：需求−预占）、已拣、待拣（非其他出库：预占−已拣；其他出库：需求−已拣）、已复核、实发、未发（已出库：需求−实发） | 列表、详情汇总卡、商品明细 |
+| `orderTotals(order)` | 各行需求、预占、缺货（非其他出库：需求−预占）、已拣、待拣（非其他出库：预占−已拣；其他出库：需求−已拣）、可分配总量（按批次可分配量汇总，页面派生）、待分配总量（待拣−可分配总量）、已复核、实发、未发（已出库：需求−实发） | 列表、详情汇总卡、商品明细 |
 | `lineQty(order, item)` | 同上，单行 | 商品明细 |
+| `waybillSummary(order)` | 从本单复核记录取模拟运单号，去重；首个 + `+N` | 列表运单号摘要 |
 | `orderTasks(db, no)` | 按单、补拣任务 `orderNo = no`，波次任务按份额包含本单 | 拣货任务页签、状态判定 |
 | `orderActions(order, db)` | 返回 `{allocate, reallocate, verify, unpick, ship, handover, mockChange, mockCancel, manualCancel, retryResult}` 布尔值，**逐条实现主PRD §6.4**；只按单据状态和业务规则决定 | 详情页头、更多菜单 |
 | `shipCheck(order, db)` | 逐行返回 `{skuCode, demand, picked, verified, shipQty, unshipped, problem?}`，行级 `problem` 为 `unverified`／`short`；整单 `orderProblem` 为 `openTask`（有未完成任务）或 `package`（B2C 包裹信息未齐）；整单 `ok` 与 `shipTotal` | 确认出库弹窗 |

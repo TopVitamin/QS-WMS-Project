@@ -10,7 +10,7 @@
 | --- | --- |
 | 页面 | 退货单列表 |
 | 确认路由 | `/wms/returns/orders` |
-| 入口 | 退货管理 → 退货单 |
+| 入口 | 退货管理 →退货单|
 | 目标 | 查询当前仓退货单，查看三类来源、数量进度和待办操作 |
 | 页头 | OMS Mock（Demo）、派送失败建单、导出 Mock |
 | 不提供 | 客户退货／平台仓退件手工新建、退货单编辑、批量收货、批量取消 |
@@ -27,12 +27,15 @@
 | 退货运单号 | 常显 | `Input` | 包含 | `return.filters.trackingNoPlaceholder` |
 | 创建时间 | 常显 | `DateRangePickerField` | 时间范围 | `return.filters.createdRangePlaceholder` |
 | 上游退货预报号 | advanced | `Input` | 包含 | `return.filters.upstreamNoPlaceholder` |
+| 建单方式 | advanced | `OptionSelect` | 精确；预报／派送失败 | `common.selectPlaceholder` |
+| 退货原因 | advanced | `OptionSelect` | 精确 | `common.selectPlaceholder` |
+| 原销售单号 | advanced | `Input` | 包含 | `return.filters.originalSalesNoPlaceholder` |
 | 原出库单号 | advanced | `Input` | 包含 | `return.filters.outboundNoPlaceholder` |
 | 原出库运单号 | advanced | `Input` | 包含 | `return.filters.originalTrackingNoPlaceholder` |
 | 平台侧退货单号 | advanced | `Input` | 包含 | `return.filters.platformReturnNoPlaceholder` |
 | 完成时间 | advanced | `DateRangePickerField` | 时间范围 | `return.filters.completedRangePlaceholder` |
 
-共 10 个筛选项，5 个常显，5 个进 advanced；符合管理端列表布局约定。
+共 13 个筛选项，5 个常显，8 个进 advanced；符合管理端列表布局约定。
 
 ## 3. 状态页签
 
@@ -47,9 +50,12 @@
 | 退货单号 | `<DocNo>` 链到详情；固定左列 |
 | 状态 | `<StatusBadge>`，五态颜色沿全局状态映射 |
 | 退货来源 | `<TagLabel>` |
+| 建单方式 | `<TagLabel>`；预报／派送失败 |
 | 货主 | 编码＋名称，过长截断 |
+| 原销售单号 | 文本；空为 `-` |
+| 退货原因 | 文本；过长截断 |
 | 关联线索 | 有原出库单优先显示原出库单号；否则显示退货预报号／退货运单号；详情查看全部 |
-| 预计／实收／拒收 | `<Num>`，右对齐；拒收默认可隐藏 |
+| 预计／实收／拒收（异常） | `<Num>`，右对齐；拒收即异常数量，默认可隐藏 |
 | 已上架 | `<Num>`；已提交上架结果汇总 |
 | 收货进度 | `实收＋拒收 / 预计`，不显示百分比 |
 | 上架进度 | `已上架 / 实收`；实收为 0 显示“—” |
@@ -72,8 +78,8 @@
 | 场景 | 反馈 |
 | --- | --- |
 | 导出 | `toast.info(common.exportMock)` |
-| 派送失败建单成功 | `toast.success(return.createFromTrackingSuccess)`，关闭 Dialog，刷新并定位新 RT |
-| 重复原运单 | `toast.error(return.originalTrackingActiveDuplicate)`，展示原 RT 号 |
+| 派送失败建单成功 | `toast.success(return.createFromTrackingSuccess)`，关闭 Dialog，刷新并定位新退货单 |
+| 重复原运单 | `toast.error(return.originalTrackingActiveDuplicate)`，展示原退货单号 |
 | 当前状态已变化 | `toast.error(return.stale)`，不关闭已有录入页 |
 | 当前仓库与单据仓库不符 | 不展示单据并返回列表 |
 
