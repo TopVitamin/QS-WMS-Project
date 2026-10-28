@@ -474,6 +474,12 @@ export function createSeedData(): SeedData {
         refType: 'INBOUND',
         refNo: o.inboundNo,
         action: 'PUTAWAY',
+        actionName: '上架',
+        module: 'INBOUND',
+        result: 'SUCCESS',
+        terminal: 'SYSTEM',
+        warehouseCode: o.warehouseCode,
+        customerId: o.customerId,
         operator: 'system',
         detail: o.items.map((i) => `${i.skuCode}×${i.putawayQty}`).join(', '),
         createdAt: o.updatedAt,
@@ -523,6 +529,81 @@ export function createSeedData(): SeedData {
   beforeOutbound.containers = createContainerSeed(beforeOutbound)
   const withOutbound = playOutboundSeedFlows(beforeOutbound)
   withOutbound.returnOrders = createReturnSeed(withOutbound)
+  // 已完成退货样例：供系统集成“回传结果”和退货详情首屏演示，不依赖用户先手动走完整条链。
+  const completedReturnNo = 'RT-20261020-0001'
+  const completedReturnAt = '2026-10-20T10:00:00.000Z'
+  const completedReturn: ReturnData['returnOrders'][number] = {
+    returnNo: completedReturnNo,
+    warehouseCode: 'US-LA-01',
+    customerId: 'C10028',
+    sourceType: 'CUSTOMER',
+    upstreamNo: 'OMS-RT-20261020-0001',
+    creationMethod: 'FORECAST',
+    trackingNo: '1Z999AA10123456704',
+    returnReason: '客户尺码不合适',
+    status: 'COMPLETED',
+    items: [
+      {
+        lineNo: 1,
+        skuCode: 'CABLE-01',
+        plannedQty: 2,
+        receivedQty: 2,
+        goodQty: 2,
+        defectQty: 0,
+        rejectedQty: 0,
+        putawayQty: 2,
+        status: 'COMPLETED',
+      },
+    ],
+    receiveClosedBy: 'Lily Chen',
+    receiveClosedAt: completedReturnAt,
+    createdAt: '2026-10-20T08:00:00.000Z',
+    updatedAt: completedReturnAt,
+    completedAt: completedReturnAt,
+  }
+  withOutbound.returnOrders.push(completedReturn)
+  withOutbound.returnReceipts.push({
+    receiptNo: 'RR-20261020-0001',
+    returnNo: completedReturnNo,
+    warehouseCode: 'US-LA-01',
+    customerId: 'C10028',
+    stagingLocationCode: 'STAGE-IN-01',
+    operator: 'Lily Chen',
+    receivedAt: completedReturnAt,
+    lines: [
+      {
+        lineNo: 1,
+        returnLineNo: 1,
+        skuCode: 'CABLE-01',
+        receivedQty: 2,
+        rejectedQty: 0,
+        goodQty: 2,
+        defectQty: 0,
+      },
+    ],
+  })
+  withOutbound.returnResults.push({
+    sequence: 1,
+    returnNo: completedReturnNo,
+    upstreamNo: completedReturn.upstreamNo,
+    sourceType: 'CUSTOMER',
+    sourceAssociationNo: completedReturn.upstreamNo,
+    status: 'SENT',
+    attempts: 1,
+    items: [
+      {
+        skuCode: 'CABLE-01',
+        plannedQty: 2,
+        receivedQty: 2,
+        goodQty: 2,
+        defectQty: 0,
+        rejectedQty: 0,
+        shortQty: 0,
+        putawayQty: 2,
+      },
+    ],
+    at: completedReturnAt,
+  })
   withOutbound.returnMessages = withOutbound.returnOrders.map((order, index) => ({
     id: `RMSG-20261019-${String(index + 1).padStart(4, '0')}`,
     at: order.createdAt,
@@ -534,6 +615,39 @@ export function createSeedData(): SeedData {
     returnNo: order.returnNo,
   }))
   const seeded = playInventorySeedFlows(withOutbound)
+  const completedReturnPutaway: SeedData['putawayOrders'][number] = {
+    putawayNo: 'PA-20261020-0001',
+    sourceType: 'RETURN',
+    sourceNo: completedReturnNo,
+    warehouseCode: 'US-LA-01',
+    customerId: 'C10028',
+    receiptNo: 'RR-20261020-0001',
+    stagingLocationCode: 'STAGE-IN-01',
+    qualityType: 'GOOD',
+    status: 'COMPLETED',
+    planLines: [
+      {
+        lineNo: 1,
+        receiptLineNo: 1,
+        skuCode: 'CABLE-01',
+        planQty: 2,
+        suggestedLocationCode: 'A-01-01',
+      },
+    ],
+    actualLines: [
+      {
+        lineNo: 1,
+        planLineNo: 1,
+        locationCode: 'A-01-01',
+        skuCode: 'CABLE-01',
+        qty: 2,
+        submitted: true,
+      },
+    ],
+    createdAt: completedReturnAt,
+    submittedAt: completedReturnAt,
+    submittedBy: 'Lily Chen',
+  }
   // 零库存演示：0件期初余额，无预占、无作业，不伪造收发或调整流水。
   const zeroOwner = seeded.customerMasters.find((c) => c.id === 'C10031')!
   const zeroMaster = {
@@ -567,6 +681,7 @@ export function createSeedData(): SeedData {
   })
   return {
     ...seeded,
+    putawayOrders: [...seeded.putawayOrders, completedReturnPutaway],
     inventoryLogs: seeded.inventoryLogs.map((l) => (l.level === 'SKU' ? { ...l, qualityType: 'GOOD' as const } : l)),
     containers: createContainerSeed(seeded),
   }

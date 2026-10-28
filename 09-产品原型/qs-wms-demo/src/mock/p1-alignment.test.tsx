@@ -361,7 +361,7 @@ describe('P1退货业务与消息', () => {
   })
   it('D28：预报接受/拒绝、取消和派送失败各生成消息，页面汇总退货消息', () => {
     const seedMessages = createSeedData().returnMessages
-    expect(seedMessages.filter((m) => m.action === 'CREATE')).toHaveLength(2)
+    expect(seedMessages.filter((m) => m.action === 'CREATE')).toHaveLength(3)
     expect(seedMessages.some((m) => m.action === 'DELIVERY_FAILED')).toBe(true)
     const no = forecast()
     expect(useDb.getState().cancelReturnOrder(no, 'P1').ok).toBe(true)
@@ -383,6 +383,13 @@ describe('P1退货业务与消息', () => {
     mount(<InstructionsResultsPage />)
     expect(screen.getAllByText(no).length).toBeGreaterThan(0)
   })
+  it('D28：种子含一条已完成退货结果，集成页回传结果首屏可见', () => {
+    const result = createSeedData().returnResults.find((r) => r.returnNo === 'RT-20261020-0001')
+    expect(result?.status).toBe('SENT')
+    mount(<InstructionsResultsPage />)
+    fireEvent.click(screen.getByRole('tab', { name: /回传结果/ }))
+    expect(screen.getByText('RT-20261020-0001')).toBeTruthy()
+  })
   it('D29：returnNo深链首屏为结果，切页签仍保留按单参数', () => {
     const no = forecast()
     mount(<InstructionsResultsPage />, '/?returnNo=' + no)
@@ -397,6 +404,9 @@ describe('P1退货业务与消息', () => {
 
 describe('P1操作留痕', () => {
   it('D30：日志写业务单真实仓库，切仓只查本仓；历史未知不倒填', () => {
+    const seededLogs = createSeedData().auditLogs.filter((l) => l.warehouseCode === 'US-LA-01')
+    expect(seededLogs.length).toBeGreaterThan(0)
+    expect(seededLogs.every((l) => matchAudit(l, emptyAuditFilters, 'US-LA-01'))).toBe(true)
     const no = forecast()
     useSettings.setState({ warehouseCode: NJ })
     useDb.getState().cancelReturnOrder(no, 'P1')

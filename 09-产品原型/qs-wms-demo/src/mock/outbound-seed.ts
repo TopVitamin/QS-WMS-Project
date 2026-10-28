@@ -424,17 +424,30 @@ export function playOutboundSeedFlows(seed: SeedData): SeedData {
     command: string,
     detail: string,
     createdAt: string,
-  ) =>
+  ) => {
+    const ref =
+      refType === 'OUTBOUND'
+        ? s.outboundOrders.find((o) => o.no === refNo)
+        : refType === 'WAVE'
+          ? s.outboundWaves.find((w) => w.no === refNo)
+          : s.outboundPickTasks.find((t) => t.no === refNo)
     s.auditLogs.push({
       id: `AUD-SEED-${refType}-${refNo}`,
       refType,
       refNo,
       action: 'OUTBOUND_ACTION',
+      actionName: command,
+      module: 'OUTBOUND',
+      result: 'SUCCESS',
+      terminal: 'SYSTEM',
+      warehouseCode: ref?.warehouseCode,
+      customerId: ref?.customerId,
       command,
       operator: 'seed',
       detail,
       createdAt,
     })
+  }
   for (const [warehouseCode, nos] of byWarehouse) {
     const [shipped, cancelled, waveA, waveB] = nos.slice(6, 10)
     seedLog('OUTBOUND', shipped, 'SHIP', 'Demo shipped', at)
