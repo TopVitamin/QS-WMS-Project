@@ -1,6 +1,6 @@
 import { alignmentEn } from './alignment'
 import { outboundZh } from './outbound'
-import { inventoryZh } from './inventory'
+import { inventoryEn, inventoryZh } from './inventory'
 import { pdaInventoryZh } from './pda-inventory'
 const zhCN = {
   alignment: alignmentEn,
@@ -835,10 +835,9 @@ const zhCN = {
       TRANSFER: '调拨入库',
     },
     arrivalMethod: {
-      CONTAINER: '整柜',
-      LTL: '托盘',
-      EXPRESS: '散箱快递',
-      OTHER: '其他',
+      CONTAINER: 'Full container',
+      LTL: 'Pallet',
+      EXPRESS: 'Parcel express',
     },
     bizType: {
       STANDARD: '常规备货',
@@ -1177,7 +1176,15 @@ const zhCN = {
       DEMO_RESET: '重置演示数据',
     },
   },
-  inventory: inventoryZh,
+  inventory: {
+    ...inventoryZh,
+    available: inventoryEn.available,
+    availableQty: inventoryEn.availableQty,
+    good: inventoryEn.good,
+    goodShort: inventoryEn.goodShort,
+    orderReserved: inventoryEn.orderReserved,
+    stock: { ...inventoryZh.stock, locationPlaceholder: inventoryEn.stock.locationPlaceholder },
+  },
   ...pdaInventoryZh,
   dashboard: {
     greeting: '{{name}}，你好',
@@ -1555,7 +1562,8 @@ const zhCN = {
       resultRetryLocation: 'Retry failed results under System integration → Instructions and results.',
       receiptClose: 'Close receipt',
       receiptCloseTitle: 'Close return receipt · {{no}}',
-      receiptCloseHint: 'Confirm that no more items will be received. Remaining quantities become final shortages; received items can still be put away.',
+      receiptCloseHint:
+        'Confirm that no more items will be received. Remaining quantities become final shortages; received items can still be put away.',
       receiptCloseTotal: '{{count}} units will be finalized as shortage',
       receiptCloseSuccess: 'Return receipt closed',
       receiptClosedBy: 'Closed by',
@@ -1595,7 +1603,8 @@ const zhCN = {
       packageLineRequired: 'Select the original package line for this SKU',
       packageBasisMissing: 'Original outbound has no package verification details',
       packageBasisMismatch: 'Package verified quantities do not match the outbound shipped quantity',
-      overOutboundShippedQty: 'Total received and rejected quantities cannot exceed the original shipped quantity per SKU',
+      overOutboundShippedQty:
+        'Total received and rejected quantities cannot exceed the original shipped quantity per SKU',
       snMismatchSeparate: 'Keep SN mismatch rejects on a separate receipt line',
       receiptClosed: 'Return receipt is closed',
       receiptCloseBlocked: 'This return cannot be closed for receiving',
@@ -1613,7 +1622,8 @@ const zhCN = {
       source: '退货来源',
       upstreamNo: '上游退货号',
       upstreamPlaceholder: '请输入上游退货号',
-      identificationHint: 'Enter the return tracking number for customer returns or the platform return number for platform returns. The Demo generates the message ID.',
+      identificationHint:
+        'Enter the return tracking number for customer returns or the platform return number for platform returns. The Demo generates the message ID.',
       originalOutboundNo: 'Original outbound order (optional; for SN check)',
       originalSalesNo: 'Original sales order (optional)',
       originalTrackingNo: 'Original tracking number (optional)',
@@ -1638,7 +1648,8 @@ const zhCN = {
       empty: 'No return results yet. A result is created when a return is completed.',
       attempts: 'Delivery attempts',
       items: 'Result details',
-      itemSummary: 'Planned {{planned}} · Received {{received}} (good {{good}} / defective {{defect}}) · Rejected {{rejected}} · Final shortage {{short}} · Put away {{putaway}}',
+      itemSummary:
+        'Planned {{planned}} · Received {{received}} (good {{good}} / defective {{defect}}) · Rejected {{rejected}} · Final shortage {{short}} · Put away {{putaway}}',
       simulateFailure: 'Simulate delivery failure',
       failureSimulated: 'Return result delivery failure simulated',
       showAll: 'Show all results',

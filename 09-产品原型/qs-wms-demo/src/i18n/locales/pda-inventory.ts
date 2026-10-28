@@ -24,7 +24,7 @@ const query = {
   scanAgain: ['继续扫描', 'Scan Again'],
   temporaryNotAllocatable: ['暂存库存不参与分配', 'Temporary stock is not allocatable'],
   qtyBreakdown: [
-    '正常 {{good}} · 不良 {{defective}} · 订单占用 {{reserved}}',
+    '良品 {{good}} · 不良 {{defective}} · 订单预占 {{reserved}}',
     'Good {{good}} · Defective {{defective}} · Order reserved {{reserved}}',
   ],
   empty: ['当前仓库无匹配库存', 'No matching stock'],
@@ -111,7 +111,7 @@ const move = {
   okTarget: ['目标库位 {{code}}', 'Target {{code}}'],
   errSameLocation: ['目标库位不能是源库位', 'The target cannot be the source'],
   errDefectOnly: ['不良品只能移到不良隔离库位', 'Defective stock goes to a defect isolation location only'],
-  errNoDefectTarget: ['{{code}} 是不良隔离库位，正常品不能放', '{{code}} takes defective stock only'],
+  errNoDefectTarget: ['{{code}} 是不良隔离库位，良品不能放', '{{code}} takes defective stock only'],
   errOccupied: ['{{code}} 已有其他货主的库存', "{{code}} holds another owner's stock"],
   errTarget: [
     '{{code}} 不能作移库目标（不存在、停用或是暂存库位）',
@@ -133,7 +133,10 @@ const move = {
     '本次移出的库存将不再关联容器；原容器内其余库存不变。',
     'Moved stock will have no container reference. Remaining stock stays in the original container.',
   ],
-  containerHint: ['当前按整容器移库；可改为移出部分散件。', 'Moving the whole container. You can switch to a partial loose-stock move.'],
+  containerHint: [
+    '当前按整容器移库；可改为移出部分散件。',
+    'Moving the whole container. You can switch to a partial loose-stock move.',
+  ],
   pendingHint: [
     '该商品待核对：移库前核对实物，账实不符请点「账实不符」',
     'This item is pending review. Check the goods; tap Mismatch if they differ.',

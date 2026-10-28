@@ -1,3 +1,4 @@
+import { emptyFilters, matchZone } from '@/lib/zone-list-match'
 import { Download, Plus } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -17,36 +18,9 @@ import { useListFilters } from '@/hooks/use-list-filters'
 import { useZoneMasterStatusToggle } from '@/hooks/use-zone-master-status'
 import { FILTER_ALL, masterCompositeRowId, sortByUpdatedAtDesc } from '@/lib/master-data'
 import { codeNameText } from '@/lib/typography'
-import {
-  hasEnabledWarehouse,
-  zoneDetailPath,
-  zoneEditPath,
-  ZONE_TYPE_I18N,
-} from '@/lib/zone-master'
+import { hasEnabledWarehouse, zoneDetailPath, zoneEditPath, ZONE_TYPE_I18N, ZONE_TYPE_OPTIONS } from '@/lib/zone-master'
 import { useDb } from '@/mock/db'
 import type { UsageStatus, ZoneMaster, ZoneType } from '@/types/wms'
-
-interface Filters {
-  warehouseCode: string
-  code: string
-  name: string
-  status: string
-}
-
-const emptyFilters: Filters = {
-  warehouseCode: FILTER_ALL,
-  code: '',
-  name: '',
-  status: FILTER_ALL,
-}
-
-function matchZone(row: ZoneMaster, filters: Filters): boolean {
-  if (filters.warehouseCode !== FILTER_ALL && row.warehouseCode !== filters.warehouseCode) return false
-  if (filters.code && !row.code.toLowerCase().includes(filters.code.trim().toLowerCase())) return false
-  if (filters.name && !row.name.toLowerCase().includes(filters.name.trim().toLowerCase())) return false
-  if (filters.status !== FILTER_ALL && row.status !== filters.status) return false
-  return true
-}
 
 export function ZoneListPage() {
   const { t } = useTranslation()
@@ -119,7 +93,13 @@ export function ZoneListPage() {
         meta: { label: t('masterZone.remark') },
         cell: ({ getValue }) => {
           const v = getValue() as string | undefined
-          return v ? <span className="block max-w-40 truncate" title={v}>{v}</span> : <Empty />
+          return v ? (
+            <span className="block max-w-40 truncate" title={v}>
+              {v}
+            </span>
+          ) : (
+            <Empty />
+          )
         },
       }),
       col.display({
@@ -201,6 +181,14 @@ export function ZoneListPage() {
               value={draft.name}
               placeholder={t('masterZone.namePlaceholder')}
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            />
+          </FilterItem>
+          <FilterItem label={t('masterZone.zoneType')}>
+            <OptionSelect
+              allOption
+              value={draft.zoneType}
+              onValueChange={(v) => setDraft({ ...draft, zoneType: v })}
+              options={ZONE_TYPE_OPTIONS.map((v) => ({ value: v, label: t(`masterZone.zoneTypes.${v}`) }))}
             />
           </FilterItem>
           <FilterItem label={t('common.status')}>

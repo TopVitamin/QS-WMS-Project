@@ -1,3 +1,4 @@
+import { isInboundArrivalMethod } from '@/types/inbound'
 import { withActionAudit } from '@/lib/action-audit'
 import { useMemo } from 'react'
 import { create } from 'zustand'
@@ -120,7 +121,11 @@ interface DbActions {
   /** 管理端确认退货收货完结；未收数量由此定型为最终短少。 */
   closeReturnReceipt: (input: { returnNo: string; operator: string }) => ActionResult
   /** 派送失败退回：扫原 B2C 出库单生成退货单 */
-  createDeliveryFailedReturn: (input: { outboundNo: string; operator: string; terminal?: 'WEB' | 'PDA' }) => ActionResult & {
+  createDeliveryFailedReturn: (input: {
+    outboundNo: string
+    operator: string
+    terminal?: 'WEB' | 'PDA'
+  }) => ActionResult & {
     returnNo?: string
   }
   /** 重试退货完成结果回传（Demo 只重试已有结果） */
@@ -173,7 +178,12 @@ interface DbActions {
   /** 上游取消退货单：仅整单零实收 */
   cancelReturnOrder: (returnNo: string, reason?: string) => ActionResult
   /** 收货提交（两端共用）：一次提交含 1～N 个容器，生成一条收货记录（主 PRD R16） */
-  submitReceipt: (input: { inboundNo: string; containers: ReceiptContainerInput[]; operator: string; terminal?: 'WEB' | 'PDA' }) => ActionResult
+  submitReceipt: (input: {
+    inboundNo: string
+    containers: ReceiptContainerInput[]
+    operator: string
+    terminal?: 'WEB' | 'PDA'
+  }) => ActionResult
   /** 管理端收货作业台：单容器封装 */
   submitContainerReceipt: (input: {
     inboundNo: string
@@ -194,7 +204,12 @@ interface DbActions {
     terminal?: 'WEB' | 'PDA'
   }) => ActionResult
   /** PDA 上架：撤销一条未提交落位；按实际明细行号定位（同库位同行可有多条 SN 落位） */
-  removePutawayLine: (input: { putawayNo: string; actualLineNo: number; operator: string; terminal?: 'WEB' | 'PDA' }) => ActionResult
+  removePutawayLine: (input: {
+    putawayNo: string
+    actualLineNo: number
+    operator: string
+    terminal?: 'WEB' | 'PDA'
+  }) => ActionResult
   /** PDA 上架：提交上架单，暂存库位库存移到目标货位 */
   submitPutawayOrder: (input: { putawayNo: string; operator: string; terminal?: 'WEB' | 'PDA' }) => ActionResult
   /** Web 端上架：本次落位逐条保存后整单提交，全部成功才生效；failedIndex 指出第几条落位不过 */
@@ -418,756 +433,768 @@ export const useDb = create<DbState>()(
         if (added.length) set({ returnResults: [...added, ...state.returnResults] })
       }
 
-      return withActionAudit({
-        ...createSeedData(),
-        ...createMasterActions(get, set),
-        outboundAction: (command, operator) => {
-          get().inventoryAction({ type: 'PROCESS_EXPIRED_CONVERSIONS' }, 'SYSTEM', 'SYSTEM')
-          const result = applyOutboundAction(get(), command, operator)
-          if (result.patch)
+      return withActionAudit(
+        {
+          ...createSeedData(),
+          ...createMasterActions(get, set),
+          outboundAction: (command, operator) => {
+            get().inventoryAction({ type: 'PROCESS_EXPIRED_CONVERSIONS' }, 'SYSTEM', 'SYSTEM')
+            const result = applyOutboundAction(get(), command, operator)
+            if (result.patch)
+              set({
+                ...result.patch,
+                auditLogs: result.ok
+                  ? appendAudit({ ...outboundAuditRef(get(), command, result.no), action: 'OUTBOUND_ACTION', operator })
+                  : get().auditLogs,
+              })
+            if (result.ok) get().inventoryAction({ type: 'PROCESS_EXPIRED_CONVERSIONS' }, 'SYSTEM', 'SYSTEM')
+            return result.ok
+              ? { ok: true, no: result.no }
+              : { ok: false, errorKey: result.errorKey, params: result.params }
+          },
+
+          inventoryAction: (command, operator, terminal = 'WEB') => {
+            const result = applyInventoryAction(get(), command, operator, undefined, terminal)
+            if (!result.ok) return { ok: false, errorKey: result.errorKey, params: result.params }
+            if (
+              command.type === 'PROCESS_EXPIRED_CONVERSIONS' &&
+              result.patch.inventoryLogs.length === get().inventoryLogs.length
+            )
+              return { ok: true, no: result.no }
             set({
               ...result.patch,
-              auditLogs: result.ok
-                ? appendAudit({ ...outboundAuditRef(get(), command, result.no), action: 'OUTBOUND_ACTION', operator })
-                : get().auditLogs,
+              auditLogs: appendAudit({
+                ...inventoryAuditRef(command, result.no),
+                action: 'INVENTORY_ACTION',
+                operator,
+              }),
             })
-          if (result.ok) get().inventoryAction({ type: 'PROCESS_EXPIRED_CONVERSIONS' }, 'SYSTEM', 'SYSTEM')
-          return result.ok
-            ? { ok: true, no: result.no }
-            : { ok: false, errorKey: result.errorKey, params: result.params }
-        },
-
-        inventoryAction: (command, operator, terminal = 'WEB') => {
-          const result = applyInventoryAction(get(), command, operator, undefined, terminal)
-          if (!result.ok) return { ok: false, errorKey: result.errorKey, params: result.params }
-          if (
-            command.type === 'PROCESS_EXPIRED_CONVERSIONS' &&
-            result.patch.inventoryLogs.length === get().inventoryLogs.length
-          )
             return { ok: true, no: result.no }
-          set({
-            ...result.patch,
-            auditLogs: appendAudit({ ...inventoryAuditRef(command, result.no), action: 'INVENTORY_ACTION', operator }),
-          })
-          return { ok: true, no: result.no }
-        },
+          },
 
-        resetDemo: () => {
-          const seed = createSeedData()
-          set({
-            ...seed,
-            auditLogs: [
-              auditLog({
-                refType: 'SYSTEM',
-                refNo: '-',
-                action: 'DEMO_RESET',
+          resetDemo: () => {
+            const seed = createSeedData()
+            set({
+              ...seed,
+              auditLogs: [
+                auditLog({
+                  refType: 'SYSTEM',
+                  refNo: '-',
+                  action: 'DEMO_RESET',
+                  operator: currentOperator(),
+                }),
+                ...seed.auditLogs,
+              ],
+            })
+          },
+
+          confirmReceiptClose: (inboundNo, operator) => {
+            const state = get()
+            const order = state.inbounds.find((o) => o.inboundNo === inboundNo)
+            if (!order) return { ok: false, errorKey: 'error.inboundNotFound' }
+            const synced = syncInboundPutawayFromOrders(order, state.putawayOrders)
+            if (!canConfirmReceiptClose(synced)) return { ok: false, errorKey: 'inbound.receiptCloseStale' }
+            if (synced.receiptCloseFlag === 'CONFIRMED') return { ok: true }
+            const ts = nowIso()
+            const next = recomputeInboundOrder({
+              ...synced,
+              receiptCloseFlag: 'CONFIRMED',
+              receiptClosedBy: operator,
+              receiptClosedAt: ts,
+              updatedAt: ts,
+            })
+            set({
+              inbounds: state.inbounds.map((o) => (o.inboundNo === inboundNo ? next : o)),
+              auditLogs: appendAudit({
+                refType: 'INBOUND',
+                refNo: inboundNo,
+                action: 'INBOUND_RECEIPT_CLOSE',
+                operator,
+              }),
+            })
+            finalizeInboundResults()
+            return { ok: true }
+          },
+
+          mockPushInboundInstruction: (input) => {
+            const state = get()
+            if (input.arrivalMethod !== undefined && !isInboundArrivalMethod(input.arrivalMethod))
+              return { ok: false, errorKey: 'alignment.invalidArrivalMethod' }
+            if (!input.customerId) return { ok: false, errorKey: 'inbound.mock.ownerRequired' }
+            if (!input.upstreamNo.trim()) return { ok: false, errorKey: 'inbound.mock.upstreamRequired' }
+            const items = input.items?.length
+              ? input.items
+              : input.skuCode && input.plannedQty
+                ? [{ skuCode: input.skuCode, plannedQty: input.plannedQty }]
+                : []
+            if (
+              items.length === 0 ||
+              new Set(items.map((i) => i.skuCode)).size !== items.length ||
+              items.some((i) => !Number.isInteger(i.plannedQty) || i.plannedQty <= 0)
+            ) {
+              return { ok: false, errorKey: 'inbound.mock.qtyInvalid' }
+            }
+            const owner = state.customerMasters.find((c) => c.id === input.customerId)
+            for (const item of items) {
+              const sku = owner ? findSkuMaster(state.skuMasters, owner.code, item.skuCode) : undefined
+              if (!sku || sku.status !== 'ENABLED') return { ok: false, errorKey: 'inbound.mock.skuInvalid' }
+            }
+            /** 按「来源＋业务类型＋上游单号」定位；重复指令返回原单，不新增 */
+            const dup = state.inbounds.find(
+              (o) =>
+                o.customerId === input.customerId &&
+                o.bizType === input.bizType &&
+                o.upstreamNo === input.upstreamNo.trim(),
+            )
+            if (dup) return { ok: true, inboundNo: dup.inboundNo }
+
+            const inboundNo = nextInboundNo(state.inbounds)
+            const ts = nowIso()
+            const order = recomputeInboundOrder({
+              inboundNo,
+              customerId: input.customerId,
+              warehouseCode: input.warehouseCode,
+              bizType: input.bizType,
+              upstreamNo: input.upstreamNo.trim(),
+              messageSource: input.messageSource ?? 'OMS Mock',
+              cartonMarks: input.cartonMarks,
+              arrivalMethod: input.arrivalMethod,
+              containerNo: input.containerNo,
+              trackingNos: input.trackingNos,
+              etaAt: input.etaAt,
+              receiptCloseFlag: 'NOT_CONFIRMED',
+              status: 'PENDING_RECEIVE',
+              items: items.map((item, i) => ({
+                lineNo: i + 1,
+                skuCode: item.skuCode,
+                plannedQty: item.plannedQty,
+                receivedQty: 0,
+                rejectedQty: 0,
+                goodQty: 0,
+                defectQty: 0,
+                putawayQty: 0,
+                status: 'PENDING_RECEIVE',
+              })),
+              createdAt: ts,
+              updatedAt: ts,
+            })
+            set({
+              inbounds: [order, ...state.inbounds],
+              inboundMessages: [
+                inboundMessage('CREATE', input.upstreamNo.trim(), 0, 'ACCEPTED', inboundNo),
+                ...state.inboundMessages,
+              ],
+              auditLogs: appendAudit({
+                refType: 'INBOUND',
+                refNo: inboundNo,
+                action: 'INBOUND_MOCK_PUSH',
+                operator: currentOperator(),
+                detail: input.upstreamNo,
+              }),
+            })
+            return { ok: true, inboundNo }
+          },
+
+          mockChangeInboundInstruction: ({ inboundNo, messageId, version = 1, items }) => {
+            const state = get()
+            const order = state.inbounds.find((o) => o.inboundNo === inboundNo)
+            if (!order) return { ok: false, errorKey: 'error.inboundNotFound' }
+            const prior = messageId ? state.inboundMessages.find((m) => m.id === messageId) : undefined
+            if (prior)
+              return prior.status === 'ACCEPTED'
+                ? { ok: true }
+                : { ok: false, errorKey: prior.errorKey ?? 'inbound.changeBlocked' }
+            const rejectChange = (errorKey: string) => {
+              set({
+                inboundMessages: [
+                  inboundMessage('CHANGE', order.upstreamNo, version, 'REJECTED', inboundNo, errorKey),
+                  ...state.inboundMessages,
+                ],
+              })
+              return { ok: false, errorKey }
+            }
+            if (order.status !== 'PENDING_RECEIVE' || order.items.some((l) => l.receivedQty > 0 || l.rejectedQty > 0)) {
+              return rejectChange('inbound.changeBlocked')
+            }
+            if (
+              items.length === 0 ||
+              new Set(items.map((i) => i.skuCode)).size !== items.length ||
+              items.some((i) => !Number.isInteger(i.plannedQty) || i.plannedQty <= 0)
+            ) {
+              return rejectChange('inbound.changeInvalid')
+            }
+            for (const item of items) {
+              const master = state.skuMasters.find((m) => m.customerId === order.customerId && m.code === item.skuCode)
+              if (!master || master.status !== 'ENABLED') return rejectChange('inbound.changeSkuInvalid')
+            }
+            const ts = nowIso()
+            const next: InboundOrder = recomputeInboundOrder({
+              ...order,
+              items: items.map((item, i) => ({
+                lineNo: i + 1,
+                skuCode: item.skuCode,
+                plannedQty: item.plannedQty,
+                receivedQty: 0,
+                rejectedQty: 0,
+                goodQty: 0,
+                defectQty: 0,
+                putawayQty: 0,
+                status: 'PENDING_RECEIVE',
+              })),
+              updatedAt: ts,
+            })
+            set({
+              inbounds: state.inbounds.map((o) => (o.inboundNo === inboundNo ? next : o)),
+              inboundMessages: [
+                inboundMessage('CHANGE', order.upstreamNo, version, 'ACCEPTED', inboundNo),
+                ...state.inboundMessages,
+              ],
+              auditLogs: appendAudit({
+                refType: 'INBOUND',
+                refNo: inboundNo,
+                action: 'INBOUND_MOCK_CHANGE',
+                operator: currentOperator(),
+                detail: `${items.length} lines`,
+              }),
+            })
+            return { ok: true }
+          },
+
+          mockCancelInboundInstruction: ({ inboundNo, messageId, version = 1, reason }) => {
+            const state = get()
+            const order = state.inbounds.find((o) => o.inboundNo === inboundNo)
+            if (!order) return { ok: false, errorKey: 'error.inboundNotFound' }
+            const prior = messageId ? state.inboundMessages.find((m) => m.id === messageId) : undefined
+            if (prior)
+              return prior.status === 'ACCEPTED'
+                ? { ok: true }
+                : { ok: false, errorKey: prior.errorKey ?? 'inbound.cancelBlocked' }
+            const received = order.items.reduce((n, l) => n + l.receivedQty, 0)
+            if (received > 0) {
+              set({
+                inboundMessages: [
+                  inboundMessage('CANCEL', order.upstreamNo, version, 'REJECTED', inboundNo, 'inbound.cancelBlocked'),
+                  ...state.inboundMessages,
+                ],
+              })
+              return { ok: false, errorKey: 'inbound.cancelBlocked' }
+            }
+            const ts = nowIso()
+            const next = recomputeInboundOrder({
+              ...order,
+              status: 'CANCELLED',
+              updatedAt: ts,
+              remark: reason?.trim() || order.remark,
+            })
+            set({
+              inbounds: state.inbounds.map((o) => (o.inboundNo === inboundNo ? next : o)),
+              inboundMessages: [
+                inboundMessage('CANCEL', order.upstreamNo, version, 'ACCEPTED', inboundNo),
+                ...state.inboundMessages,
+              ],
+              auditLogs: appendAudit({
+                refType: 'INBOUND',
+                refNo: inboundNo,
+                action: 'INBOUND_MOCK_CANCEL',
+                operator: currentOperator(),
+                detail: reason,
+              }),
+            })
+            return { ok: true }
+          },
+
+          retryInboundResult: (inboundNo) => {
+            const state = get()
+            const result = state.inboundResults.find((r) => r.inboundNo === inboundNo)
+            if (!result) return { ok: false, errorKey: 'inbound.resultNotFound' }
+            set({
+              inboundResults: state.inboundResults.map((r) =>
+                r.inboundNo === inboundNo ? { ...r, status: 'SENT', attempts: r.attempts + 1, at: nowIso() } : r,
+              ),
+              auditLogs: appendAudit({
+                refType: 'INBOUND',
+                refNo: inboundNo,
+                action: 'INBOUND_RESULT_RETRY',
                 operator: currentOperator(),
               }),
-              ...seed.auditLogs,
-            ],
-          })
-        },
-
-        confirmReceiptClose: (inboundNo, operator) => {
-          const state = get()
-          const order = state.inbounds.find((o) => o.inboundNo === inboundNo)
-          if (!order) return { ok: false, errorKey: 'error.inboundNotFound' }
-          const synced = syncInboundPutawayFromOrders(order, state.putawayOrders)
-          if (!canConfirmReceiptClose(synced)) return { ok: false, errorKey: 'inbound.receiptCloseStale' }
-          if (synced.receiptCloseFlag === 'CONFIRMED') return { ok: true }
-          const ts = nowIso()
-          const next = recomputeInboundOrder({
-            ...synced,
-            receiptCloseFlag: 'CONFIRMED',
-            receiptClosedBy: operator,
-            receiptClosedAt: ts,
-            updatedAt: ts,
-          })
-          set({
-            inbounds: state.inbounds.map((o) => (o.inboundNo === inboundNo ? next : o)),
-            auditLogs: appendAudit({
-              refType: 'INBOUND',
-              refNo: inboundNo,
-              action: 'INBOUND_RECEIPT_CLOSE',
-              operator,
-            }),
-          })
-          finalizeInboundResults()
-          return { ok: true }
-        },
-
-        mockPushInboundInstruction: (input) => {
-          const state = get()
-          if (!input.customerId) return { ok: false, errorKey: 'inbound.mock.ownerRequired' }
-          if (!input.upstreamNo.trim()) return { ok: false, errorKey: 'inbound.mock.upstreamRequired' }
-          const items = input.items?.length
-            ? input.items
-            : input.skuCode && input.plannedQty
-              ? [{ skuCode: input.skuCode, plannedQty: input.plannedQty }]
-              : []
-          if (
-            items.length === 0 ||
-            new Set(items.map((i) => i.skuCode)).size !== items.length ||
-            items.some((i) => !Number.isInteger(i.plannedQty) || i.plannedQty <= 0)
-          ) {
-            return { ok: false, errorKey: 'inbound.mock.qtyInvalid' }
-          }
-          const owner = state.customerMasters.find((c) => c.id === input.customerId)
-          for (const item of items) {
-            const sku = owner ? findSkuMaster(state.skuMasters, owner.code, item.skuCode) : undefined
-            if (!sku || sku.status !== 'ENABLED') return { ok: false, errorKey: 'inbound.mock.skuInvalid' }
-          }
-          /** 按「来源＋业务类型＋上游单号」定位；重复指令返回原单，不新增 */
-          const dup = state.inbounds.find(
-            (o) =>
-              o.customerId === input.customerId &&
-              o.bizType === input.bizType &&
-              o.upstreamNo === input.upstreamNo.trim(),
-          )
-          if (dup) return { ok: true, inboundNo: dup.inboundNo }
-
-          const inboundNo = nextInboundNo(state.inbounds)
-          const ts = nowIso()
-          const order = recomputeInboundOrder({
-            inboundNo,
-            customerId: input.customerId,
-            warehouseCode: input.warehouseCode,
-            bizType: input.bizType,
-            upstreamNo: input.upstreamNo.trim(),
-            messageSource: input.messageSource ?? 'OMS Mock',
-            cartonMarks: input.cartonMarks,
-            arrivalMethod: input.arrivalMethod,
-            containerNo: input.containerNo,
-            trackingNos: input.trackingNos,
-            etaAt: input.etaAt,
-            receiptCloseFlag: 'NOT_CONFIRMED',
-            status: 'PENDING_RECEIVE',
-            items: items.map((item, i) => ({
-              lineNo: i + 1,
-              skuCode: item.skuCode,
-              plannedQty: item.plannedQty,
-              receivedQty: 0,
-              rejectedQty: 0,
-              goodQty: 0,
-              defectQty: 0,
-              putawayQty: 0,
-              status: 'PENDING_RECEIVE',
-            })),
-            createdAt: ts,
-            updatedAt: ts,
-          })
-          set({
-            inbounds: [order, ...state.inbounds],
-            inboundMessages: [
-              inboundMessage('CREATE', input.upstreamNo.trim(), 0, 'ACCEPTED', inboundNo),
-              ...state.inboundMessages,
-            ],
-            auditLogs: appendAudit({
-              refType: 'INBOUND',
-              refNo: inboundNo,
-              action: 'INBOUND_MOCK_PUSH',
-              operator: currentOperator(),
-              detail: input.upstreamNo,
-            }),
-          })
-          return { ok: true, inboundNo }
-        },
-
-        mockChangeInboundInstruction: ({ inboundNo, messageId, version = 1, items }) => {
-          const state = get()
-          const order = state.inbounds.find((o) => o.inboundNo === inboundNo)
-          if (!order) return { ok: false, errorKey: 'error.inboundNotFound' }
-          const prior = messageId ? state.inboundMessages.find((m) => m.id === messageId) : undefined
-          if (prior)
-            return prior.status === 'ACCEPTED'
-              ? { ok: true }
-              : { ok: false, errorKey: prior.errorKey ?? 'inbound.changeBlocked' }
-          const rejectChange = (errorKey: string) => {
-            set({
-              inboundMessages: [
-                inboundMessage('CHANGE', order.upstreamNo, version, 'REJECTED', inboundNo, errorKey),
-                ...state.inboundMessages,
-              ],
             })
-            return { ok: false, errorKey }
-          }
-          if (order.status !== 'PENDING_RECEIVE' || order.items.some((l) => l.receivedQty > 0 || l.rejectedQty > 0)) {
-            return rejectChange('inbound.changeBlocked')
-          }
-          if (
-            items.length === 0 ||
-            new Set(items.map((i) => i.skuCode)).size !== items.length ||
-            items.some((i) => !Number.isInteger(i.plannedQty) || i.plannedQty <= 0)
-          ) {
-            return rejectChange('inbound.changeInvalid')
-          }
-          for (const item of items) {
-            const master = state.skuMasters.find((m) => m.customerId === order.customerId && m.code === item.skuCode)
-            if (!master || master.status !== 'ENABLED') return rejectChange('inbound.changeSkuInvalid')
-          }
-          const ts = nowIso()
-          const next: InboundOrder = recomputeInboundOrder({
-            ...order,
-            items: items.map((item, i) => ({
-              lineNo: i + 1,
-              skuCode: item.skuCode,
-              plannedQty: item.plannedQty,
-              receivedQty: 0,
-              rejectedQty: 0,
-              goodQty: 0,
-              defectQty: 0,
-              putawayQty: 0,
-              status: 'PENDING_RECEIVE',
-            })),
-            updatedAt: ts,
-          })
-          set({
-            inbounds: state.inbounds.map((o) => (o.inboundNo === inboundNo ? next : o)),
-            inboundMessages: [
-              inboundMessage('CHANGE', order.upstreamNo, version, 'ACCEPTED', inboundNo),
-              ...state.inboundMessages,
-            ],
-            auditLogs: appendAudit({
-              refType: 'INBOUND',
-              refNo: inboundNo,
-              action: 'INBOUND_MOCK_CHANGE',
-              operator: currentOperator(),
-              detail: `${items.length} lines`,
-            }),
-          })
-          return { ok: true }
-        },
+            return { ok: true }
+          },
 
-        mockCancelInboundInstruction: ({ inboundNo, messageId, version = 1, reason }) => {
-          const state = get()
-          const order = state.inbounds.find((o) => o.inboundNo === inboundNo)
-          if (!order) return { ok: false, errorKey: 'error.inboundNotFound' }
-          const prior = messageId ? state.inboundMessages.find((m) => m.id === messageId) : undefined
-          if (prior)
-            return prior.status === 'ACCEPTED'
-              ? { ok: true }
-              : { ok: false, errorKey: prior.errorKey ?? 'inbound.cancelBlocked' }
-          const received = order.items.reduce((n, l) => n + l.receivedQty, 0)
-          if (received > 0) {
-            set({
-              inboundMessages: [
-                inboundMessage('CANCEL', order.upstreamNo, version, 'REJECTED', inboundNo, 'inbound.cancelBlocked'),
-                ...state.inboundMessages,
-              ],
-            })
-            return { ok: false, errorKey: 'inbound.cancelBlocked' }
-          }
-          const ts = nowIso()
-          const next = recomputeInboundOrder({
-            ...order,
-            status: 'CANCELLED',
-            updatedAt: ts,
-            remark: reason?.trim() || order.remark,
-          })
-          set({
-            inbounds: state.inbounds.map((o) => (o.inboundNo === inboundNo ? next : o)),
-            inboundMessages: [
-              inboundMessage('CANCEL', order.upstreamNo, version, 'ACCEPTED', inboundNo),
-              ...state.inboundMessages,
-            ],
-            auditLogs: appendAudit({
-              refType: 'INBOUND',
-              refNo: inboundNo,
-              action: 'INBOUND_MOCK_CANCEL',
-              operator: currentOperator(),
-              detail: reason,
-            }),
-          })
-          return { ok: true }
-        },
-
-        retryInboundResult: (inboundNo) => {
-          const state = get()
-          const result = state.inboundResults.find((r) => r.inboundNo === inboundNo)
-          if (!result) return { ok: false, errorKey: 'inbound.resultNotFound' }
-          set({
-            inboundResults: state.inboundResults.map((r) =>
-              r.inboundNo === inboundNo ? { ...r, status: 'SENT', attempts: r.attempts + 1, at: nowIso() } : r,
-            ),
-            auditLogs: appendAudit({
-              refType: 'INBOUND',
-              refNo: inboundNo,
-              action: 'INBOUND_RESULT_RETRY',
-              operator: currentOperator(),
-            }),
-          })
-          return { ok: true }
-        },
-
-        receiveReturn: ({ returnNo, containers, operator }) => {
-          const result = applyReturnReceipt(get(), { returnNo, containers, operator })
-          if (!result.ok) return result
-          const lineCount = containers.reduce((n, c) => n + c.lines.length, 0)
-          set({
-            ...result.patch,
-            auditLogs: appendAudit({
-              refType: 'RETURN',
-              refNo: returnNo,
-              action: 'RETURN_RECEIVE',
-              operator,
-              detail: `${containers.length} containers · ${lineCount} lines`,
-            }),
-          })
-          finalizeReturnResults()
-          return { ok: true }
-        },
-
-        closeReturnReceipt: ({ returnNo, operator }) => {
-          const result = applyReturnReceiptClose(get(), { returnNo, operator })
-          if (!result.ok) return result
-          if (result.patch) {
+          receiveReturn: ({ returnNo, containers, operator }) => {
+            const result = applyReturnReceipt(get(), { returnNo, containers, operator })
+            if (!result.ok) return result
+            const lineCount = containers.reduce((n, c) => n + c.lines.length, 0)
             set({
               ...result.patch,
               auditLogs: appendAudit({
                 refType: 'RETURN',
                 refNo: returnNo,
-                action: 'RETURN_RECEIPT_CLOSE',
+                action: 'RETURN_RECEIVE',
                 operator,
+                detail: `${containers.length} containers · ${lineCount} lines`,
               }),
             })
-          }
-          finalizeReturnResults()
-          return { ok: true }
-        },
+            finalizeReturnResults()
+            return { ok: true }
+          },
 
-        createDeliveryFailedReturn: ({ outboundNo, operator }) => {
-          const result = applyDeliveryFailedReturn(get(), { outboundNo, operator })
-          if (!result.ok) return result
-          if (result.patch) {
+          closeReturnReceipt: ({ returnNo, operator }) => {
+            const result = applyReturnReceiptClose(get(), { returnNo, operator })
+            if (!result.ok) return result
+            if (result.patch) {
+              set({
+                ...result.patch,
+                auditLogs: appendAudit({
+                  refType: 'RETURN',
+                  refNo: returnNo,
+                  action: 'RETURN_RECEIPT_CLOSE',
+                  operator,
+                }),
+              })
+            }
+            finalizeReturnResults()
+            return { ok: true }
+          },
+
+          createDeliveryFailedReturn: ({ outboundNo, operator }) => {
+            const result = applyDeliveryFailedReturn(get(), { outboundNo, operator })
+            if (!result.ok) return result
+            if (result.patch) {
+              set({
+                ...result.patch,
+                auditLogs: appendAudit({
+                  refType: 'RETURN',
+                  refNo: result.returnNo ?? outboundNo,
+                  action: 'RETURN_DELIVERY_FAILED_CREATE',
+                  operator,
+                  detail: outboundNo,
+                }),
+              })
+            }
+            return { ok: true, returnNo: result.returnNo }
+          },
+
+          retryReturnResult: (returnNo) => {
+            const state = get()
+            const result = state.returnResults.find((r) => r.returnNo === returnNo)
+            if (!result) return { ok: false, errorKey: 'return.error.resultNotFound' }
+            if (result.status === 'SENT') return { ok: true }
+            set({
+              returnResults: state.returnResults.map((r) =>
+                r.returnNo === returnNo ? { ...r, status: 'SENT', attempts: r.attempts + 1, at: nowIso() } : r,
+              ),
+              auditLogs: appendAudit({
+                refType: 'RETURN',
+                refNo: returnNo,
+                action: 'RETURN_RESULT_RETRY',
+                operator: currentOperator(),
+              }),
+            })
+            return { ok: true }
+          },
+
+          simulateReturnResultFailure: (returnNo) => {
+            const state = get()
+            const result = state.returnResults.find((candidate) => candidate.returnNo === returnNo)
+            if (!result) return { ok: false, errorKey: 'return.error.resultNotFound' }
+            set({
+              returnResults: state.returnResults.map((candidate) =>
+                candidate.returnNo === returnNo ? { ...candidate, status: 'FAILED', at: nowIso() } : candidate,
+              ),
+              auditLogs: appendAudit({
+                refType: 'RETURN',
+                refNo: returnNo,
+                action: 'RETURN_RESULT_SIMULATE_FAILURE',
+                operator: currentOperator(),
+              }),
+            })
+            return { ok: true }
+          },
+
+          bindContainer: ({ warehouseCode, customerId, containerNo, operator }) => {
+            const result = bindContainerAction(get(), { warehouseCode, customerId, containerNo, operator }, operator)
+            if (!result.ok) return result
+            set({ ...result.patch })
+            return { ok: true }
+          },
+
+          createContainer: (input) => {
+            const result = createContainerAction(get(), input, currentOperator())
+            if (!result.ok) return result
             set({
               ...result.patch,
               auditLogs: appendAudit({
-                refType: 'RETURN',
-                refNo: result.returnNo ?? outboundNo,
-                action: 'RETURN_DELIVERY_FAILED_CREATE',
-                operator,
-                detail: outboundNo,
+                refType: 'MASTER',
+                refNo: `${input.warehouseCode}/${input.containerNo}`,
+                action: 'CONTAINER_SAVE',
+                operator: currentOperator(),
+                detail: 'CREATE',
               }),
             })
-          }
-          return { ok: true, returnNo: result.returnNo }
-        },
+            return { ok: true }
+          },
 
-        retryReturnResult: (returnNo) => {
-          const state = get()
-          const result = state.returnResults.find((r) => r.returnNo === returnNo)
-          if (!result) return { ok: false, errorKey: 'return.error.resultNotFound' }
-          if (result.status === 'SENT') return { ok: true }
-          set({
-            returnResults: state.returnResults.map((r) =>
-              r.returnNo === returnNo ? { ...r, status: 'SENT', attempts: r.attempts + 1, at: nowIso() } : r,
-            ),
-            auditLogs: appendAudit({
-              refType: 'RETURN',
-              refNo: returnNo,
-              action: 'RETURN_RESULT_RETRY',
-              operator: currentOperator(),
-            }),
-          })
-          return { ok: true }
-        },
+          updateContainer: (input) => {
+            const result = updateContainerAction(get(), input, currentOperator())
+            if (!result.ok) return result
+            set({
+              ...result.patch,
+              auditLogs: appendAudit({
+                refType: 'MASTER',
+                refNo: `${input.warehouseCode}/${input.containerNo}`,
+                action: 'CONTAINER_SAVE',
+                operator: currentOperator(),
+                detail: 'UPDATE',
+              }),
+            })
+            return { ok: true }
+          },
 
-        simulateReturnResultFailure: (returnNo) => {
-          const state = get()
-          const result = state.returnResults.find((candidate) => candidate.returnNo === returnNo)
-          if (!result) return { ok: false, errorKey: 'return.error.resultNotFound' }
-          set({
-            returnResults: state.returnResults.map((candidate) =>
-              candidate.returnNo === returnNo
-                ? { ...candidate, status: 'FAILED', at: nowIso() }
-                : candidate,
-            ),
-            auditLogs: appendAudit({
-              refType: 'RETURN',
-              refNo: returnNo,
-              action: 'RETURN_RESULT_SIMULATE_FAILURE',
-              operator: currentOperator(),
-            }),
-          })
-          return { ok: true }
-        },
+          setContainerStatus: (input) => {
+            const result = setContainerStatusAction(get(), input, currentOperator())
+            if (!result.ok) return result
+            set({
+              ...result.patch,
+              auditLogs: appendAudit({
+                refType: 'MASTER',
+                refNo: `${input.warehouseCode}/${input.containerNo}`,
+                action: 'CONTAINER_SAVE',
+                operator: currentOperator(),
+                detail: input.status,
+              }),
+            })
+            return { ok: true }
+          },
 
-        bindContainer: ({ warehouseCode, customerId, containerNo, operator }) => {
-          const result = bindContainerAction(get(), { warehouseCode, customerId, containerNo, operator }, operator)
-          if (!result.ok) return result
-          set({ ...result.patch })
-          return { ok: true }
-        },
-
-        createContainer: (input) => {
-          const result = createContainerAction(get(), input, currentOperator())
-          if (!result.ok) return result
-          set({
-            ...result.patch,
-            auditLogs: appendAudit({
-              refType: 'MASTER',
-              refNo: `${input.warehouseCode}/${input.containerNo}`,
-              action: 'CONTAINER_SAVE',
-              operator: currentOperator(),
-              detail: 'CREATE',
-            }),
-          })
-          return { ok: true }
-        },
-
-        updateContainer: (input) => {
-          const result = updateContainerAction(get(), input, currentOperator())
-          if (!result.ok) return result
-          set({
-            ...result.patch,
-            auditLogs: appendAudit({
-              refType: 'MASTER',
-              refNo: `${input.warehouseCode}/${input.containerNo}`,
-              action: 'CONTAINER_SAVE',
-              operator: currentOperator(),
-              detail: 'UPDATE',
-            }),
-          })
-          return { ok: true }
-        },
-
-        setContainerStatus: (input) => {
-          const result = setContainerStatusAction(get(), input, currentOperator())
-          if (!result.ok) return result
-          set({
-            ...result.patch,
-            auditLogs: appendAudit({
-              refType: 'MASTER',
-              refNo: `${input.warehouseCode}/${input.containerNo}`,
-              action: 'CONTAINER_SAVE',
-              operator: currentOperator(),
-              detail: input.status,
-            }),
-          })
-          return { ok: true }
-        },
-
-        mockPushMasterData: ({ masterType, ownerCode, skuCode }) => {
-          const state = get()
-          const at = nowIso()
-          const owner = state.customerMasters.find((c) => c.code === ownerCode)
-          const sku = owner ? state.skuMasters.find((m) => m.customerId === owner.id && m.code === skuCode) : undefined
-          const rejected = (reason: string) => {
+          mockPushMasterData: ({ masterType, ownerCode, skuCode }) => {
+            const state = get()
+            const at = nowIso()
+            const owner = state.customerMasters.find((c) => c.code === ownerCode)
+            const sku = owner
+              ? state.skuMasters.find((m) => m.customerId === owner.id && m.code === skuCode)
+              : undefined
+            const rejected = (reason: string) => {
+              const message: MasterPushMessage = {
+                id: uid('MSG-MASTER'),
+                masterType,
+                ownerCode,
+                skuCode,
+                status: 'REJECTED',
+                reason,
+                at,
+              }
+              set({
+                masterMessages: [message, ...state.masterMessages],
+                auditLogs: appendAudit({
+                  refType: 'MASTER',
+                  refNo: skuCode ? `${ownerCode}/${skuCode}` : ownerCode,
+                  action: 'MASTER_MOCK_PUSH',
+                  operator: currentOperator(),
+                  detail: `REJECTED ${reason}`,
+                }),
+              })
+              return { ok: false as const, errorKey: `masterPush.error.${reason}` }
+            }
+            if (!owner || owner.status !== 'ENABLED') return rejected('ownerInvalid')
+            if (masterType === 'SKU' && (!sku || sku.status !== 'ENABLED')) return rejected('skuInvalid')
             const message: MasterPushMessage = {
               id: uid('MSG-MASTER'),
               masterType,
               ownerCode,
               skuCode,
-              status: 'REJECTED',
-              reason,
+              status: 'ACCEPTED',
               at,
             }
             set({
+              customerMasters:
+                masterType === 'OWNER'
+                  ? state.customerMasters.map((c) =>
+                      c.code === ownerCode ? { ...c, lastSyncAt: at, updatedAt: at } : c,
+                    )
+                  : state.customerMasters,
+              skuMasters:
+                masterType === 'SKU' && sku
+                  ? state.skuMasters.map((m) =>
+                      m.ownerCode === owner.code && m.code === sku.code
+                        ? { ...m, updatedAt: at, updatedBy: 'oms-mock' }
+                        : m,
+                    )
+                  : state.skuMasters,
               masterMessages: [message, ...state.masterMessages],
               auditLogs: appendAudit({
                 refType: 'MASTER',
                 refNo: skuCode ? `${ownerCode}/${skuCode}` : ownerCode,
                 action: 'MASTER_MOCK_PUSH',
                 operator: currentOperator(),
-                detail: `REJECTED ${reason}`,
+                detail: 'ACCEPTED',
               }),
             })
-            return { ok: false as const, errorKey: `masterPush.error.${reason}` }
-          }
-          if (!owner || owner.status !== 'ENABLED') return rejected('ownerInvalid')
-          if (masterType === 'SKU' && (!sku || sku.status !== 'ENABLED')) return rejected('skuInvalid')
-          const message: MasterPushMessage = {
-            id: uid('MSG-MASTER'),
-            masterType,
-            ownerCode,
-            skuCode,
-            status: 'ACCEPTED',
-            at,
-          }
-          set({
-            customerMasters:
-              masterType === 'OWNER'
-                ? state.customerMasters.map((c) => (c.code === ownerCode ? { ...c, lastSyncAt: at, updatedAt: at } : c))
-                : state.customerMasters,
-            skuMasters:
-              masterType === 'SKU' && sku
-                ? state.skuMasters.map((m) =>
-                    m.ownerCode === owner.code && m.code === sku.code
-                      ? { ...m, updatedAt: at, updatedBy: 'oms-mock' }
-                      : m,
-                  )
-                : state.skuMasters,
-            masterMessages: [message, ...state.masterMessages],
-            auditLogs: appendAudit({
-              refType: 'MASTER',
-              refNo: skuCode ? `${ownerCode}/${skuCode}` : ownerCode,
-              action: 'MASTER_MOCK_PUSH',
-              operator: currentOperator(),
-              detail: 'ACCEPTED',
-            }),
-          })
-          return { ok: true }
-        },
+            return { ok: true }
+          },
 
-        mockReturnForecast: (input) => {
-          const state = get()
-          if (!input.upstreamNo.trim()) return { ok: false, errorKey: 'return.error.upstreamRequired' }
-          if (input.sourceType === 'CUSTOMER' && !input.trackingNo?.trim()) {
-            return { ok: false, errorKey: 'return.error.trackingRequired' }
-          }
-          if (input.sourceType === 'PLATFORM' && !input.platformReturnNo?.trim()) {
-            return { ok: false, errorKey: 'return.error.platformReturnRequired' }
-          }
-          if (!Number.isInteger(input.plannedQty) || input.plannedQty <= 0) {
-            return { ok: false, errorKey: 'return.error.qtyInvalid' }
-          }
-          if (input.sourceType === 'DELIVERY_FAILED' && !input.originalOutboundNo?.trim()) {
-            return { ok: false, errorKey: 'return.error.originalOutboundRequired' }
-          }
-          if (input.sourceType === 'DELIVERY_FAILED') {
-            const outbound = state.outboundOrders.find(
-              (o) => o.no.toUpperCase() === input.originalOutboundNo?.trim().toUpperCase(),
-            )
-            if (!outbound) return { ok: false, errorKey: 'return.error.outboundNotFound' }
-            if (outbound.type !== 'B2C') return { ok: false, errorKey: 'return.error.outboundNotB2C' }
-            if (outbound.status !== 'SHIPPED') return { ok: false, errorKey: 'return.error.outboundNotShipped' }
-          }
-          const customer = state.customerMasters.find((c) => c.id === input.customerId && c.status === 'ENABLED')
-          const sku = customer
-            ? state.skuMasters.find(
-                (m) => m.customerId === input.customerId && m.code === input.skuCode && m.status === 'ENABLED',
+          mockReturnForecast: (input) => {
+            const state = get()
+            if (!input.upstreamNo.trim()) return { ok: false, errorKey: 'return.error.upstreamRequired' }
+            if (input.sourceType === 'CUSTOMER' && !input.trackingNo?.trim()) {
+              return { ok: false, errorKey: 'return.error.trackingRequired' }
+            }
+            if (input.sourceType === 'PLATFORM' && !input.platformReturnNo?.trim()) {
+              return { ok: false, errorKey: 'return.error.platformReturnRequired' }
+            }
+            if (!Number.isInteger(input.plannedQty) || input.plannedQty <= 0) {
+              return { ok: false, errorKey: 'return.error.qtyInvalid' }
+            }
+            if (input.sourceType === 'DELIVERY_FAILED' && !input.originalOutboundNo?.trim()) {
+              return { ok: false, errorKey: 'return.error.originalOutboundRequired' }
+            }
+            if (input.sourceType === 'DELIVERY_FAILED') {
+              const outbound = state.outboundOrders.find(
+                (o) => o.no.toUpperCase() === input.originalOutboundNo?.trim().toUpperCase(),
               )
-            : undefined
-          if (!customer || !sku) return { ok: false, errorKey: 'return.error.skuInvalid' }
-          const dup = state.returnOrders.find(
-            (o) => o.sourceType === input.sourceType && o.upstreamNo === input.upstreamNo.trim(),
-          )
-          if (dup) return { ok: true, returnNo: dup.returnNo }
-          const at = nowIso()
-          const returnNo = nextDocNo(
-            'RT',
-            state.returnOrders.map((o) => o.returnNo),
-            at,
-          )
-          const order: ReturnOrder = recomputeReturnOrder({
-            returnNo,
-            warehouseCode: input.warehouseCode,
-            customerId: input.customerId,
-            sourceType: input.sourceType,
-            upstreamNo: input.upstreamNo.trim(),
-            trackingNo: input.trackingNo?.trim() || undefined,
-            originalOutboundNo: input.originalOutboundNo?.trim() || undefined,
-            platformReturnNo: input.platformReturnNo?.trim() || undefined,
-            returnReason: input.returnReason?.trim() || undefined,
-            creationMethod: 'FORECAST',
-            originalSalesNo: input.originalSalesNo?.trim() || undefined,
-            originalTrackingNo: input.originalTrackingNo?.trim() || undefined,
-            remark: input.remark?.trim() || undefined,
-            status: 'PENDING_RECEIVE',
-            items: [
-              {
-                lineNo: 1,
-                skuCode: input.skuCode,
-                plannedQty: input.plannedQty,
-                receivedQty: 0,
-                goodQty: 0,
-                defectQty: 0,
-                rejectedQty: 0,
-                putawayQty: 0,
-                status: 'PENDING_RECEIVE',
-              },
-            ],
-            createdAt: at,
-            updatedAt: at,
-          })
-          set({
-            returnOrders: [order, ...state.returnOrders],
-            auditLogs: appendAudit({
-              refType: 'RETURN',
-              refNo: returnNo,
-              action: 'RETURN_MOCK_FORECAST',
-              operator: currentOperator(),
-              detail: input.upstreamNo,
-            }),
-          })
-          return { ok: true, returnNo }
-        },
+              if (!outbound) return { ok: false, errorKey: 'return.error.outboundNotFound' }
+              if (outbound.type !== 'B2C') return { ok: false, errorKey: 'return.error.outboundNotB2C' }
+              if (outbound.status !== 'SHIPPED') return { ok: false, errorKey: 'return.error.outboundNotShipped' }
+            }
+            const customer = state.customerMasters.find((c) => c.id === input.customerId && c.status === 'ENABLED')
+            const sku = customer
+              ? state.skuMasters.find(
+                  (m) => m.customerId === input.customerId && m.code === input.skuCode && m.status === 'ENABLED',
+                )
+              : undefined
+            if (!customer || !sku) return { ok: false, errorKey: 'return.error.skuInvalid' }
+            const dup = state.returnOrders.find(
+              (o) => o.sourceType === input.sourceType && o.upstreamNo === input.upstreamNo.trim(),
+            )
+            if (dup) return { ok: true, returnNo: dup.returnNo }
+            const at = nowIso()
+            const returnNo = nextDocNo(
+              'RT',
+              state.returnOrders.map((o) => o.returnNo),
+              at,
+            )
+            const order: ReturnOrder = recomputeReturnOrder({
+              returnNo,
+              warehouseCode: input.warehouseCode,
+              customerId: input.customerId,
+              sourceType: input.sourceType,
+              upstreamNo: input.upstreamNo.trim(),
+              trackingNo: input.trackingNo?.trim() || undefined,
+              originalOutboundNo: input.originalOutboundNo?.trim() || undefined,
+              platformReturnNo: input.platformReturnNo?.trim() || undefined,
+              returnReason: input.returnReason?.trim() || undefined,
+              creationMethod: 'FORECAST',
+              originalSalesNo: input.originalSalesNo?.trim() || undefined,
+              originalTrackingNo: input.originalTrackingNo?.trim() || undefined,
+              remark: input.remark?.trim() || undefined,
+              status: 'PENDING_RECEIVE',
+              items: [
+                {
+                  lineNo: 1,
+                  skuCode: input.skuCode,
+                  plannedQty: input.plannedQty,
+                  receivedQty: 0,
+                  goodQty: 0,
+                  defectQty: 0,
+                  rejectedQty: 0,
+                  putawayQty: 0,
+                  status: 'PENDING_RECEIVE',
+                },
+              ],
+              createdAt: at,
+              updatedAt: at,
+            })
+            set({
+              returnOrders: [order, ...state.returnOrders],
+              auditLogs: appendAudit({
+                refType: 'RETURN',
+                refNo: returnNo,
+                action: 'RETURN_MOCK_FORECAST',
+                operator: currentOperator(),
+                detail: input.upstreamNo,
+              }),
+            })
+            return { ok: true, returnNo }
+          },
 
-        cancelReturnOrder: (returnNo, reason) => {
-          const state = get()
-          const order = state.returnOrders.find((o) => o.returnNo === returnNo)
-          if (!order) return { ok: false, errorKey: 'return.error.notFound' }
-          if (order.status === 'CANCELLED' || order.status === 'COMPLETED') {
-            return { ok: false, errorKey: 'return.error.cancelBlocked' }
-          }
-          if (order.items.some((l) => l.receivedQty > 0)) {
-            return { ok: false, errorKey: 'return.error.cancelBlocked' }
-          }
-          const at = nowIso()
-          const next = recomputeReturnOrder({
-            ...order,
-            status: 'CANCELLED',
-            cancelledAt: at,
-            cancelReason: reason?.trim() || undefined,
-            updatedAt: at,
-          })
-          set({
-            returnOrders: state.returnOrders.map((o) => (o.returnNo === returnNo ? next : o)),
-            auditLogs: appendAudit({
-              refType: 'RETURN',
-              refNo: returnNo,
-              action: 'RETURN_CANCEL',
-              operator: currentOperator(),
-              detail: reason,
-            }),
-          })
-          return { ok: true }
-        },
+          cancelReturnOrder: (returnNo, reason) => {
+            const state = get()
+            const order = state.returnOrders.find((o) => o.returnNo === returnNo)
+            if (!order) return { ok: false, errorKey: 'return.error.notFound' }
+            if (order.status === 'CANCELLED' || order.status === 'COMPLETED') {
+              return { ok: false, errorKey: 'return.error.cancelBlocked' }
+            }
+            if (order.items.some((l) => l.receivedQty > 0)) {
+              return { ok: false, errorKey: 'return.error.cancelBlocked' }
+            }
+            const at = nowIso()
+            const next = recomputeReturnOrder({
+              ...order,
+              status: 'CANCELLED',
+              cancelledAt: at,
+              cancelReason: reason?.trim() || undefined,
+              updatedAt: at,
+            })
+            set({
+              returnOrders: state.returnOrders.map((o) => (o.returnNo === returnNo ? next : o)),
+              auditLogs: appendAudit({
+                refType: 'RETURN',
+                refNo: returnNo,
+                action: 'RETURN_CANCEL',
+                operator: currentOperator(),
+                detail: reason,
+              }),
+            })
+            return { ok: true }
+          },
 
-        submitReceipt: ({ inboundNo, containers, operator }) => {
-          const result = applyReceipt(get(), { inboundNo, containers, operator })
-          if (!result.ok) return result
-          const boxes = containers.filter((c) => c.lines.length > 0)
-          set({
-            ...result.patch,
-            auditLogs: appendAudit({
-              refType: 'INBOUND',
-              refNo: inboundNo,
-              action: 'INBOUND_RECEIVE',
-              operator,
-              detail: `${boxes.map((c) => (c.bulkPiece ? 'bulk' : c.containerNo)).join(', ')} · ${boxes.reduce((s, c) => s + c.lines.length, 0)} lines`,
-            }),
-          })
-          finalizeInboundResults()
-          return { ok: true }
-        },
+          submitReceipt: ({ inboundNo, containers, operator }) => {
+            const result = applyReceipt(get(), { inboundNo, containers, operator })
+            if (!result.ok) return result
+            const boxes = containers.filter((c) => c.lines.length > 0)
+            set({
+              ...result.patch,
+              auditLogs: appendAudit({
+                refType: 'INBOUND',
+                refNo: inboundNo,
+                action: 'INBOUND_RECEIVE',
+                operator,
+                detail: `${boxes.map((c) => (c.bulkPiece ? 'bulk' : c.containerNo)).join(', ')} · ${boxes.reduce((s, c) => s + c.lines.length, 0)} lines`,
+              }),
+            })
+            finalizeInboundResults()
+            return { ok: true }
+          },
 
-        submitContainerReceipt: ({ inboundNo, containerNo, bulkPiece, lines, operator }) => {
-          const state = get()
-          const result = applyContainerReceipt(state, { inboundNo, containerNo, bulkPiece, lines, operator })
-          if (!result.ok) return result
-          set({
-            ...result.patch,
-            auditLogs: appendAudit({
-              refType: 'INBOUND',
-              refNo: inboundNo,
-              action: 'INBOUND_RECEIVE',
-              operator,
-              detail: `container ${containerNo ?? 'bulk'} · ${lines.length} lines`,
-            }),
-          })
-          finalizeInboundResults()
-          return { ok: true }
-        },
+          submitContainerReceipt: ({ inboundNo, containerNo, bulkPiece, lines, operator }) => {
+            const state = get()
+            const result = applyContainerReceipt(state, { inboundNo, containerNo, bulkPiece, lines, operator })
+            if (!result.ok) return result
+            set({
+              ...result.patch,
+              auditLogs: appendAudit({
+                refType: 'INBOUND',
+                refNo: inboundNo,
+                action: 'INBOUND_RECEIVE',
+                operator,
+                detail: `container ${containerNo ?? 'bulk'} · ${lines.length} lines`,
+              }),
+            })
+            finalizeInboundResults()
+            return { ok: true }
+          },
 
-        savePutawayLine: ({ putawayNo, locationCode, planLineNo, qty, serialNos, operator }) => {
-          const result = applySavePutawayLine(get(), { putawayNo, locationCode, planLineNo, qty, serialNos })
-          if (!result.ok) return result
-          set({
-            ...result.patch,
-            auditLogs: appendAudit({
-              refType: 'PUTAWAY',
-              refNo: putawayNo,
-              action: 'PUTAWAY_SAVE',
-              operator,
-              detail: `#${planLineNo} ×${qty} → ${locationCode.toUpperCase()}`,
-            }),
-          })
-          return { ok: true }
-        },
+          savePutawayLine: ({ putawayNo, locationCode, planLineNo, qty, serialNos, operator }) => {
+            const result = applySavePutawayLine(get(), { putawayNo, locationCode, planLineNo, qty, serialNos })
+            if (!result.ok) return result
+            set({
+              ...result.patch,
+              auditLogs: appendAudit({
+                refType: 'PUTAWAY',
+                refNo: putawayNo,
+                action: 'PUTAWAY_SAVE',
+                operator,
+                detail: `#${planLineNo} ×${qty} → ${locationCode.toUpperCase()}`,
+              }),
+            })
+            return { ok: true }
+          },
 
-        removePutawayLine: ({ putawayNo, actualLineNo, operator }) => {
-          const result = applyRemovePutawayLine(get(), { putawayNo, actualLineNo })
-          if (!result.ok) return result
-          set({
-            ...result.patch,
-            auditLogs: appendAudit({
-              refType: 'PUTAWAY',
-              refNo: putawayNo,
-              action: 'PUTAWAY_REMOVE',
-              operator,
-              detail: `#${result.removed!.planLineNo} @ ${result.removed!.locationCode}`,
-            }),
-          })
-          return { ok: true }
-        },
+          removePutawayLine: ({ putawayNo, actualLineNo, operator }) => {
+            const result = applyRemovePutawayLine(get(), { putawayNo, actualLineNo })
+            if (!result.ok) return result
+            set({
+              ...result.patch,
+              auditLogs: appendAudit({
+                refType: 'PUTAWAY',
+                refNo: putawayNo,
+                action: 'PUTAWAY_REMOVE',
+                operator,
+                detail: `#${result.removed!.planLineNo} @ ${result.removed!.locationCode}`,
+              }),
+            })
+            return { ok: true }
+          },
 
-        submitPutawayOrder: ({ putawayNo, operator }) => {
-          const result = applySubmitPutawayOrder(get(), { putawayNo, operator })
-          if (!result.ok) return result
-          set({
-            ...result.patch,
-            auditLogs: appendAudit({
+          submitPutawayOrder: ({ putawayNo, operator }) => {
+            const result = applySubmitPutawayOrder(get(), { putawayNo, operator })
+            if (!result.ok) return result
+            set({
+              ...result.patch,
+              auditLogs: appendAudit({
+                refType: 'PUTAWAY',
+                refNo: putawayNo,
+                action: 'PUTAWAY',
+                operator,
+                detail: `${result.order!.actualLines.length} lines`,
+              }),
+            })
+            finalizeInboundResults()
+            finalizeReturnResults()
+            return { ok: true }
+          },
+
+          confirmPutawayEntry: ({ putawayNo, placements, operator }) => {
+            const result = applyConfirmPutawayEntry(get(), { putawayNo, placements, operator })
+            if (!result.ok) return result
+            /** 日志与分开操作时一致：每条落位一条保存，最后一条提交（新的在前） */
+            const saves = placements.map((p) =>
+              auditLog({
+                refType: 'PUTAWAY',
+                refNo: putawayNo,
+                action: 'PUTAWAY_SAVE',
+                operator,
+                detail: `#${p.planLineNo} ×${p.qty} → ${p.locationCode.toUpperCase()}`,
+              }),
+            )
+            const submit = auditLog({
               refType: 'PUTAWAY',
               refNo: putawayNo,
               action: 'PUTAWAY',
               operator,
               detail: `${result.order!.actualLines.length} lines`,
-            }),
-          })
-          finalizeInboundResults()
-          finalizeReturnResults()
-          return { ok: true }
-        },
+            })
+            set({ ...result.patch, auditLogs: [submit, ...saves.reverse(), ...get().auditLogs] })
+            finalizeInboundResults()
+            finalizeReturnResults()
+            return { ok: true }
+          },
 
-        confirmPutawayEntry: ({ putawayNo, placements, operator }) => {
-          const result = applyConfirmPutawayEntry(get(), { putawayNo, placements, operator })
-          if (!result.ok) return result
-          /** 日志与分开操作时一致：每条落位一条保存，最后一条提交（新的在前） */
-          const saves = placements.map((p) =>
-            auditLog({
-              refType: 'PUTAWAY',
-              refNo: putawayNo,
-              action: 'PUTAWAY_SAVE',
-              operator,
-              detail: `#${p.planLineNo} ×${p.qty} → ${p.locationCode.toUpperCase()}`,
-            }),
-          )
-          const submit = auditLog({
-            refType: 'PUTAWAY',
-            refNo: putawayNo,
-            action: 'PUTAWAY',
-            operator,
-            detail: `${result.order!.actualLines.length} lines`,
-          })
-          set({ ...result.patch, auditLogs: [submit, ...saves.reverse(), ...get().auditLogs] })
-          finalizeInboundResults()
-          finalizeReturnResults()
-          return { ok: true }
-        },
+          submitNewSkuMeasure: (input) => {
+            const result = applySubmitNewSkuMeasure(get(), input)
+            if (!result.ok) return result
+            set({
+              ...result.patch,
+              auditLogs: appendAudit({
+                refType: 'INBOUND',
+                refNo: result.record.recordNo,
+                action: 'NEW_SKU_MEASURE',
+                operator: input.operator,
+                detail: `${result.record.skuCode} · ${result.record.lengthCm}×${result.record.widthCm}×${result.record.heightCm} cm · ${result.record.grossWeightKg} kg`,
+              }),
+            })
+            return { ok: true, record: result.record }
+          },
 
-        submitNewSkuMeasure: (input) => {
-          const result = applySubmitNewSkuMeasure(get(), input)
-          if (!result.ok) return result
-          set({
-            ...result.patch,
-            auditLogs: appendAudit({
-              refType: 'INBOUND',
-              refNo: result.record.recordNo,
-              action: 'NEW_SKU_MEASURE',
-              operator: input.operator,
-              detail: `${result.record.skuCode} · ${result.record.lengthCm}×${result.record.widthCm}×${result.record.heightCm} cm · ${result.record.grossWeightKg} kg`,
-            }),
-          })
-          return { ok: true, record: result.record }
+          registerUnclaimed: (input) => {
+            const result = applyRegisterUnclaimed(get(), input)
+            if (!result.ok) return result
+            set({
+              ...result.patch,
+              auditLogs: appendAudit({
+                refType: 'INBOUND',
+                refNo: result.record.registerNo,
+                action: 'UNCLAIMED_REGISTER',
+                operator: input.operator,
+                detail: `${result.record.cartonQty} cartons · ${result.record.trackingNos.length + result.record.cartonMarks.length} clues`,
+              }),
+            })
+            return { ok: true, record: result.record }
+          },
         },
-
-        registerUnclaimed: (input) => {
-          const result = applyRegisterUnclaimed(get(), input)
-          if (!result.ok) return result
-          set({
-            ...result.patch,
-            auditLogs: appendAudit({
-              refType: 'INBOUND',
-              refNo: result.record.registerNo,
-              action: 'UNCLAIMED_REGISTER',
-              operator: input.operator,
-              detail: `${result.record.cartonQty} cartons · ${result.record.trackingNos.length + result.record.cartonMarks.length} clues`,
-            }),
-          })
-          return { ok: true, record: result.record }
-        },
-      }, get, set)
+        get,
+        set,
+      )
     },
     {
       name: 'qs-wms-demo-db',

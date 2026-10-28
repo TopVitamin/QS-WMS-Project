@@ -18,7 +18,7 @@ import { findContainer } from '@/mock/container-actions'
 import { useDb, useLookups } from '@/mock/db'
 import { useCurrentWarehouse, useSettings } from '@/stores/settings'
 import type { ContainerContentLine } from '@/lib/container-derive'
-import { ContainerFormDialog } from './container-dialogs'
+import { ContainerFormDialog, ContainerStatusDialog } from './container-dialogs'
 
 export function ContainerDetailPage() {
   const { t } = useTranslation()
@@ -30,9 +30,9 @@ export function ContainerDetailPage() {
   const warehouseCode = params.get('wh') ?? current.code
   const db = useDb()
   const container = findContainer(db.containers, warehouseCode, containerNo ?? '')
-  const setStatus = useDb((s) => s.setContainerStatus)
   const inventoryAction = useDb((s) => s.inventoryAction)
   const { customerCode, customerName } = useLookups()
+  const [statusOpen, setStatusOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
 
   if (!container) {
@@ -74,7 +74,9 @@ export function ContainerDetailPage() {
             </Button>
             {container.status === 'IN_STOCK' && summary.qty > 0 && (
               <Button variant="outline" asChild>
-                <Link to={`/pda/move?containerId=${encodeURIComponent(containerIdOf(container.warehouseCode, container.containerNo) ?? '')}`}>
+                <Link
+                  to={`/pda/move?containerId=${encodeURIComponent(containerIdOf(container.warehouseCode, container.containerNo) ?? '')}`}
+                >
                   {t('inventory.move.title')}
                 </Link>
               </Button>
@@ -85,7 +87,10 @@ export function ContainerDetailPage() {
                 onClick={() => {
                   const skus = [
                     ...new Map<string, { customerId: string; skuCode: string }>(
-                      contents.map((line) => [line.skuCode, { customerId: container.customerId, skuCode: line.skuCode }]),
+                      contents.map((line) => [
+                        line.skuCode,
+                        { customerId: container.customerId, skuCode: line.skuCode },
+                      ]),
                     ).values(),
                   ]
                   const result = inventoryAction(
@@ -108,19 +113,7 @@ export function ContainerDetailPage() {
                 {t('inventory.stocktake.create')}
               </Button>
             )}
-            <Button
-              variant="outline"
-              onClick={() => {
-                const disabled = container.status === 'DISABLED'
-                const result = setStatus({
-                  warehouseCode: container.warehouseCode,
-                  containerNo: container.containerNo,
-                  status: disabled ? 'IDLE' : 'DISABLED',
-                })
-                if (!result.ok) toast.error(t(result.errorKey, result.params))
-                else toast.success(t(disabled ? 'container.enabled' : 'container.disabled', { no: container.containerNo }))
-              }}
-            >
+            <Button variant="outline" onClick={() => setStatusOpen(true)}>
               {t(container.status === 'DISABLED' ? 'container.enableAction' : 'container.disableAction')}
             </Button>
           </>
@@ -146,54 +139,52 @@ export function ContainerDetailPage() {
           }
         >
           <div className="flex min-w-0 flex-col gap-3">
-          <Section title={t('container.basic')}>
-            <Descriptions columns={3}>
-              <DescriptionItem label={t('container.no')}>
-                <BizCode>{container.containerNo}</BizCode>
-              </DescriptionItem>
-              <DescriptionItem label={t('container.type')}>
-                <TagLabel meta={containerTypeMeta[container.containerType]} />
-              </DescriptionItem>
-              <DescriptionItem label={t('container.source')}>
-                {t(`enum.containerSource.${container.source}`)}
-              </DescriptionItem>
-              <DescriptionItem label={t('common.customer')}>
-                <CodeName code={customerCode(container.customerId)} name={customerName(container.customerId)} />
-              </DescriptionItem>
-              <DescriptionItem label={t('container.warehouse')}>
-                <BizCode>{container.warehouseCode}</BizCode>
-              </DescriptionItem>
-              <DescriptionItem label={t('container.currentLocation')}>
-                {container.currentLocationCode ? <BizCode>{container.currentLocationCode}</BizCode> : <Empty />}
-              </DescriptionItem>
-              <DescriptionItem label={t('container.parent')}>
-                {container.parentContainerNo ? <BizCode>{container.parentContainerNo}</BizCode> : <Empty />}
-              </DescriptionItem>
-              <DescriptionItem label={t('container.lastScannedAt')}>
-                {container.lastScannedAt ? <DateTime value={container.lastScannedAt} /> : <Empty />}
-              </DescriptionItem>
-              <DescriptionItem label={t('container.lastScannedBy')}>
-                {container.lastScannedBy || <Empty />}
-              </DescriptionItem>
-            </Descriptions>
-          </Section>
+            <Section title={t('container.basic')}>
+              <Descriptions columns={3}>
+                <DescriptionItem label={t('container.no')}>
+                  <BizCode>{container.containerNo}</BizCode>
+                </DescriptionItem>
+                <DescriptionItem label={t('container.type')}>
+                  <TagLabel meta={containerTypeMeta[container.containerType]} />
+                </DescriptionItem>
+                <DescriptionItem label={t('container.source')}>
+                  {t(`enum.containerSource.${container.source}`)}
+                </DescriptionItem>
+                <DescriptionItem label={t('common.customer')}>
+                  <CodeName code={customerCode(container.customerId)} name={customerName(container.customerId)} />
+                </DescriptionItem>
+                <DescriptionItem label={t('container.warehouse')}>
+                  <BizCode>{container.warehouseCode}</BizCode>
+                </DescriptionItem>
+                <DescriptionItem label={t('container.currentLocation')}>
+                  {container.currentLocationCode ? <BizCode>{container.currentLocationCode}</BizCode> : <Empty />}
+                </DescriptionItem>
+                <DescriptionItem label={t('container.parent')}>
+                  {container.parentContainerNo ? <BizCode>{container.parentContainerNo}</BizCode> : <Empty />}
+                </DescriptionItem>
+                <DescriptionItem label={t('container.lastScannedAt')}>
+                  {container.lastScannedAt ? <DateTime value={container.lastScannedAt} /> : <Empty />}
+                </DescriptionItem>
+                <DescriptionItem label={t('container.lastScannedBy')}>
+                  {container.lastScannedBy || <Empty />}
+                </DescriptionItem>
+              </Descriptions>
+            </Section>
 
-          <Section title={t('container.capacity')}>
-            <Descriptions columns={3}>
-              <DescriptionItem label={t('container.maxPieces')}>
-                {container.maxPieces ?? <Empty />}
-              </DescriptionItem>
-              <DescriptionItem label={t('container.maxWeightKg')}>
-                {container.maxWeightKg ?? <Empty />}
-              </DescriptionItem>
-              <DescriptionItem label={t('container.maxVolumeM3')}>
-                {container.maxVolumeM3 ?? <Empty />}
-              </DescriptionItem>
-              <DescriptionItem label={t('container.remark')} multiline>
-                {container.remark || <Empty />}
-              </DescriptionItem>
-            </Descriptions>
-          </Section>
+            <Section title={t('container.capacity')}>
+              <Descriptions columns={3}>
+                <DescriptionItem label={t('container.maxPieces')}>{container.maxPieces ?? <Empty />}</DescriptionItem>
+                <DescriptionItem label={t('container.maxWeightKg')}>
+                  {container.maxWeightKg ?? <Empty />}
+                </DescriptionItem>
+                <DescriptionItem label={t('container.maxVolumeM3')}>
+                  {container.maxVolumeM3 ?? <Empty />}
+                </DescriptionItem>
+                <DescriptionItem label={t('container.remark')} multiline>
+                  {container.remark || <Empty />}
+                </DescriptionItem>
+              </Descriptions>
+            </Section>
           </div>
         </DetailOverview>
 
@@ -219,17 +210,17 @@ export function ContainerDetailPage() {
               content: (
                 <DataTable
                   data={logs}
-                  columns={createDataColumns<typeof logs[number]>().columns([
-                    createDataColumns<typeof logs[number]>().accessor('createdAt', {
+                  columns={createDataColumns<(typeof logs)[number]>().columns([
+                    createDataColumns<(typeof logs)[number]>().accessor('createdAt', {
                       header: t('common.createdAt'),
                       cell: ({ getValue }) => <DateTime value={getValue()} />,
                     }),
-                    createDataColumns<typeof logs[number]>().accessor('action', {
+                    createDataColumns<(typeof logs)[number]>().accessor('action', {
                       header: t('container.logAction'),
                       cell: ({ getValue }) => t(`audit.action.${getValue()}`),
                     }),
-                    createDataColumns<typeof logs[number]>().accessor('operator', { header: t('common.operator') }),
-                    createDataColumns<typeof logs[number]>().accessor('detail', {
+                    createDataColumns<(typeof logs)[number]>().accessor('operator', { header: t('common.operator') }),
+                    createDataColumns<(typeof logs)[number]>().accessor('detail', {
                       header: t('container.logDetail'),
                       cell: ({ getValue }) => getValue() || <Empty />,
                     }),
@@ -242,6 +233,7 @@ export function ContainerDetailPage() {
         />
       </PageContainer>
 
+      {statusOpen && <ContainerStatusDialog container={container} onClose={() => setStatusOpen(false)} />}
       <ContainerFormDialog open={editOpen} container={container} onClose={() => setEditOpen(false)} />
     </>
   )
@@ -286,7 +278,9 @@ function ContentTable({ contents }: { contents: ContainerContentLine[] }) {
           cell: ({ getValue }) => t(`container.contentSource.${getValue()}`),
         }),
       ])}
-      getRowId={(l) => `${l.skuCode}:${l.batchNo ?? ''}:${l.productionDate ?? ''}:${l.qualityType}:${l.locationCode ?? ''}:${l.source}`}
+      getRowId={(l) =>
+        `${l.skuCode}:${l.batchNo ?? ''}:${l.productionDate ?? ''}:${l.qualityType}:${l.locationCode ?? ''}:${l.source}`
+      }
     />
   )
 }
@@ -314,7 +308,11 @@ function DocsTable({ docs }: { docs: ReturnType<typeof containerRelatedDocs> }) 
                   : type === 'RETURN'
                     ? `/wms/returns/orders/${getValue()}`
                     : `/wms/outbound/orders/${getValue()}`
-            return <Link className="text-primary hover:underline" to={to}>{getValue()}</Link>
+            return (
+              <Link className="text-primary hover:underline" to={to}>
+                {getValue()}
+              </Link>
+            )
           },
         }),
         col.accessor('status', { header: t('common.status'), cell: ({ getValue }) => <span>{getValue()}</span> }),

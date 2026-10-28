@@ -121,10 +121,7 @@ export function moveTargetIssue(
   // Q30：目标位已有已分配未拣库存，视为未完结作业占用；盘点冻结不纳入。
   if (
     s.inventory.some(
-      (row) =>
-        row.warehouseCode === r.warehouseCode &&
-        row.locationCode === target.code &&
-        (row.allocatedQty ?? 0) > 0,
+      (row) => row.warehouseCode === r.warehouseCode && row.locationCode === target.code && (row.allocatedQty ?? 0) > 0,
     )
   )
     return 'OCCUPIED'
@@ -250,7 +247,7 @@ export function deriveSkuStocks(s: DeriveState, warehouseCode: string): SkuStock
   }
   const firstInbound = new Map<string, string>()
   s.inventory
-    .filter((r) => r.warehouseCode === warehouseCode && r.onHandQty > 0)
+    .filter((r) => r.warehouseCode === warehouseCode && r.onHandQty >= 0)
     .forEach((r) => {
       const row = ensure(r.customerId, r.skuCode, r.qualityType)
       if (r.qualityType === 'GOOD') row.good += r.onHandQty
@@ -352,7 +349,10 @@ export function deriveBalances(s: DeriveState, warehouseCode: string, now: Date)
       return {
         id: r.id,
         record: r,
-        daysLeft: r.expiryDate && findMaster(s, r.customerId, r.skuCode)?.expiryEnabled ? Math.round((Date.parse(r.expiryDate.slice(0, 10)) - Date.parse(today)) / 86_400_000) : undefined,
+        daysLeft:
+          r.expiryDate && findMaster(s, r.customerId, r.skuCode)?.expiryEnabled
+            ? Math.round((Date.parse(r.expiryDate.slice(0, 10)) - Date.parse(today)) / 86_400_000)
+            : undefined,
         usage,
         expiry,
         allocated,
@@ -482,13 +482,7 @@ export interface StocktakeBlocker {
  * 快照范围内还有已分配（其他出库指定或拣货分配）。有任一原因整次不建，不静默跳过 SKU。
  */
 export function stocktakeBlockers(
-  s: Pick<
-    SeedData,
-    | 'inventoryCounts'
-    | 'outboundPickTasks'
-    | 'outboundPutbacks'
-    | 'putawayOrders'
-  >,
+  s: Pick<SeedData, 'inventoryCounts' | 'outboundPickTasks' | 'outboundPutbacks' | 'putawayOrders'>,
   warehouseCode: string,
   skus: StocktakeSku[],
 ): StocktakeBlocker[] {

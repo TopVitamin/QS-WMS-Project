@@ -534,6 +534,37 @@ export function createSeedData(): SeedData {
     returnNo: order.returnNo,
   }))
   const seeded = playInventorySeedFlows(withOutbound)
+  // 零库存演示：0件期初余额，无预占、无作业，不伪造收发或调整流水。
+  const zeroOwner = seeded.customerMasters.find((c) => c.id === 'C10031')!
+  const zeroMaster = {
+    ...seeded.skuMasters.find((m) => m.customerId === zeroOwner.id)!,
+    code: 'ZERO-DEMO-01',
+    name: '零库存演示商品',
+    primaryBarcode: 'ZERO-DEMO-01',
+    snEnabled: false,
+    batchEnabled: false,
+    expiryEnabled: false,
+  }
+  seeded.skuMasters.push(zeroMaster)
+  seeded.skus.push({
+    ...seeded.skus[0],
+    customerId: zeroOwner.id,
+    code: zeroMaster.code,
+    name: zeroMaster.name,
+    barcode: zeroMaster.primaryBarcode,
+  })
+  seeded.inventory.push({
+    id: 'INV-ZERO-DEMO-01',
+    warehouseCode: 'US-LA-01',
+    customerId: zeroOwner.id,
+    skuCode: zeroMaster.code,
+    locationCode: 'B-01-02',
+    qualityType: 'GOOD',
+    onHandQty: 0,
+    lockedQty: 0,
+    allocatedQty: 0,
+    firstInboundAt: '',
+  })
   return {
     ...seeded,
     inventoryLogs: seeded.inventoryLogs.map((l) => (l.level === 'SKU' ? { ...l, qualityType: 'GOOD' as const } : l)),

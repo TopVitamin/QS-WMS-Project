@@ -1,3 +1,4 @@
+import { INBOUND_ARRIVAL_METHODS } from '@/types/inbound'
 import { useTranslation } from 'react-i18next'
 import { FormField, FormGrid } from '@/components/biz/form-field'
 import { OptionSelect } from '@/components/biz/option-select'
@@ -31,7 +32,7 @@ export function WarehouseFormFields({ mode, form, setForm, errors, fieldError }:
   const stagingOptions = locations
     .filter((l) => l.warehouseCode === form.code && l.type === 'STAGING')
     .map((l) => ({ value: l.code, label: l.code }))
-  const receiptMethods: WarehouseReceiptMethod[] = ['CONTAINER', 'LTL', 'EXPRESS', 'OTHER']
+  const receiptMethods = INBOUND_ARRIVAL_METHODS
   const unitSystems: UnitSystem[] = ['metric', 'imperial']
 
   return (
@@ -93,7 +94,11 @@ export function WarehouseFormFields({ mode, form, setForm, errors, fieldError }:
               options={unitSystems.map((v) => ({ value: v, label: t(`masterWarehouse.unitSystemOption.${v}`) }))}
             />
           </FormField>
-          <FormField label={t('masterWarehouse.defaultReceiptMethod')} required error={fieldError('defaultReceiptMethod')}>
+          <FormField
+            label={t('masterWarehouse.defaultReceiptMethod')}
+            required
+            error={fieldError('defaultReceiptMethod')}
+          >
             <OptionSelect
               value={form.defaultReceiptMethod}
               onValueChange={(v) => setForm({ ...form, defaultReceiptMethod: v as WarehouseReceiptMethod })}
@@ -104,7 +109,11 @@ export function WarehouseFormFields({ mode, form, setForm, errors, fieldError }:
               }))}
             />
           </FormField>
-          <FormField label={t('masterWarehouse.receivingStagingLocation')} required error={fieldError('receivingStagingLocation')}>
+          <FormField
+            label={t('masterWarehouse.receivingStagingLocation')}
+            required
+            error={fieldError('receivingStagingLocation')}
+          >
             <OptionSelect
               value={form.receivingStagingLocation}
               onValueChange={(v) => setForm({ ...form, receivingStagingLocation: v })}
@@ -112,7 +121,11 @@ export function WarehouseFormFields({ mode, form, setForm, errors, fieldError }:
               options={stagingOptions}
             />
           </FormField>
-          <FormField label={t('masterWarehouse.outboundStagingLocation')} required error={fieldError('outboundStagingLocation')}>
+          <FormField
+            label={t('masterWarehouse.outboundStagingLocation')}
+            required
+            error={fieldError('outboundStagingLocation')}
+          >
             <OptionSelect
               value={form.outboundStagingLocation}
               onValueChange={(v) => setForm({ ...form, outboundStagingLocation: v })}
@@ -134,7 +147,11 @@ export function WarehouseFormFields({ mode, form, setForm, errors, fieldError }:
             />
           </FormField>
           <FormField label={t('masterWarehouse.state')}>
-            <Input value={form.state ?? ''} placeholder={ph} onChange={(e) => setForm({ ...form, state: e.target.value })} />
+            <Input
+              value={form.state ?? ''}
+              placeholder={ph}
+              onChange={(e) => setForm({ ...form, state: e.target.value })}
+            />
           </FormField>
           <FormField label={t('masterWarehouse.city')} required error={fieldError('city')}>
             <Input

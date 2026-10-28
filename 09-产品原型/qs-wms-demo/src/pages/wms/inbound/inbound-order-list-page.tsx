@@ -1,3 +1,4 @@
+import { isInboundArrivalMethod } from '@/types/inbound'
 import { EMPTY_TEXT } from '@/lib/typography'
 import { Download, Radio } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
@@ -171,7 +172,9 @@ export function InboundOrderListPage() {
       col.accessor('arrivalMethod', {
         header: t('alignment.arrivalMethod'),
         cell: ({ row }) =>
-          row.original.arrivalMethod ? t(`enum.arrivalMethod.${row.original.arrivalMethod}`) : EMPTY_TEXT,
+          isInboundArrivalMethod(row.original.arrivalMethod)
+            ? t(`enum.arrivalMethod.${row.original.arrivalMethod}`)
+            : EMPTY_TEXT,
       }),
       col.accessor('etaAt', {
         header: t('alignment.etaAt'),

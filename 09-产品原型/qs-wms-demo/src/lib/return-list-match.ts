@@ -1,3 +1,4 @@
+import { matchesDocNo } from './outbound-list-match'
 import { FILTER_ALL } from '@/lib/master-data'
 import type { ReturnOrder } from '@/types/return'
 export interface ReturnListFilters {
@@ -47,7 +48,7 @@ function inDateRange(iso: string | undefined, from: string, to: string): boolean
 export function matchReturn(order: ReturnOrder, warehouseCode: string, f: ReturnListFilters): boolean {
   return (
     order.warehouseCode === warehouseCode &&
-    contains(order.returnNo, f.returnNo) &&
+    matchesDocNo(order.returnNo, f.returnNo) &&
     contains(order.upstreamNo, f.upstreamNo) &&
     contains(order.trackingNo, f.trackingNo) &&
     contains(order.originalSalesNo, f.originalSalesNo) &&

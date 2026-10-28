@@ -1,11 +1,5 @@
 import { recomputeInboundOrder } from '@/lib/inbound-derive'
-import type {
-  InboundException,
-  InboundOrder,
-  InboundOrderLine,
-  PutawayOrder,
-  ReceiptRecord,
-} from '@/types/inbound'
+import type { InboundException, InboundOrder, InboundOrderLine, PutawayOrder, ReceiptRecord } from '@/types/inbound'
 
 const WH = 'US-LA-01'
 const ANKR = 'C10028'
@@ -57,7 +51,18 @@ export function createInboundDemoBundle(): InboundDemoBundle {
   const o0001 = order(
     '0001',
     'OMS-IN-SEED-0001',
-    [line({ lineNo: 1, skuCode: 'CABLE-01', plannedQty: 500, receivedQty: 0, rejectedQty: 0, goodQty: 0, defectQty: 0, putawayQty: 0 })],
+    [
+      line({
+        lineNo: 1,
+        skuCode: 'CABLE-01',
+        plannedQty: 500,
+        receivedQty: 0,
+        rejectedQty: 0,
+        goodQty: 0,
+        defectQty: 0,
+        putawayQty: 0,
+      }),
+    ],
     {
       arrivalMethod: 'LTL',
       containerNo: undefined,
@@ -98,7 +103,9 @@ export function createInboundDemoBundle(): InboundDemoBundle {
     stagingLocationCode: 'STAGE-IN-01',
     operator: 'pda.user',
     receivedAt: '2026-10-03T14:05:00.000Z',
-    lines: [{ skuCode: 'CABLE-01', receivedQty: 0, rejectedQty: 200, goodQty: 0, defectQty: 0, rejectReason: 'DAMAGED' }],
+    lines: [
+      { skuCode: 'CABLE-01', receivedQty: 0, rejectedQty: 200, goodQty: 0, defectQty: 0, rejectReason: 'DAMAGED' },
+    ],
   })
   inboundExceptions.push({
     exceptionNo: 'EX-20261003-0001',
@@ -182,7 +189,9 @@ export function createInboundDemoBundle(): InboundDemoBundle {
       qualityType: 'GOOD',
       status: 'COMPLETED',
       planLines: [{ lineNo: 1, receiptLineNo: 1, skuCode: 'CABLE-01', planQty: 590 }],
-      actualLines: [{ lineNo: 1, planLineNo: 1, locationCode: 'A-01-01', skuCode: 'CABLE-01', qty: 590, submitted: true }],
+      actualLines: [
+        { lineNo: 1, planLineNo: 1, locationCode: 'A-01-01', skuCode: 'CABLE-01', qty: 590, submitted: true },
+      ],
       createdAt: '2026-10-04T10:00:00.000Z',
       submittedAt: '2026-10-04T10:30:00.000Z',
       submittedBy: 'pda.user',
@@ -218,7 +227,12 @@ export function createInboundDemoBundle(): InboundDemoBundle {
         putawayQty: 0,
       }),
     ],
-    { firstArrivalAt: '2026-10-05T08:00:00.000Z', receiptCloseFlag: 'CONFIRMED', receiptClosedBy: 'admin', receiptClosedAt: '2026-10-05T12:00:00.000Z' },
+    {
+      firstArrivalAt: '2026-10-05T08:00:00.000Z',
+      receiptCloseFlag: 'CONFIRMED',
+      receiptClosedBy: 'admin',
+      receiptClosedAt: '2026-10-05T12:00:00.000Z',
+    },
   )
   receiptRecords.push({
     receiptNo: 'RC-20261005-0001',
@@ -343,7 +357,9 @@ export function createInboundDemoBundle(): InboundDemoBundle {
       qualityType: 'GOOD',
       status: 'COMPLETED',
       planLines: [{ lineNo: 1, receiptLineNo: 1, skuCode: 'CABLE-01', planQty: 92 }],
-      actualLines: [{ lineNo: 1, planLineNo: 1, locationCode: 'A-01-01', skuCode: 'CABLE-01', qty: 92, submitted: true }],
+      actualLines: [
+        { lineNo: 1, planLineNo: 1, locationCode: 'A-01-01', skuCode: 'CABLE-01', qty: 92, submitted: true },
+      ],
       createdAt: '2026-10-06T10:00:00.000Z',
       submittedAt: '2026-10-06T14:00:00.000Z',
       submittedBy: 'pda.user',
@@ -360,7 +376,9 @@ export function createInboundDemoBundle(): InboundDemoBundle {
       qualityType: 'DEFECTIVE',
       status: 'COMPLETED',
       planLines: [{ lineNo: 1, receiptLineNo: 1, skuCode: 'CABLE-01', planQty: 2 }],
-      actualLines: [{ lineNo: 1, planLineNo: 1, locationCode: 'DEFECT-01', skuCode: 'CABLE-01', qty: 2, submitted: true }],
+      actualLines: [
+        { lineNo: 1, planLineNo: 1, locationCode: 'DEFECT-01', skuCode: 'CABLE-01', qty: 2, submitted: true },
+      ],
       createdAt: '2026-10-06T10:00:00.000Z',
       submittedAt: '2026-10-06T14:10:00.000Z',
       submittedBy: 'pda.user',
@@ -422,7 +440,9 @@ export function createInboundDemoBundle(): InboundDemoBundle {
     qualityType: 'GOOD',
     status: 'COMPLETED',
     planLines: [{ lineNo: 1, receiptLineNo: 1, skuCode: 'CABLE-01', planQty: 120 }],
-    actualLines: [{ lineNo: 1, planLineNo: 1, locationCode: 'A-02-01', skuCode: 'CABLE-01', qty: 120, submitted: true }],
+    actualLines: [
+      { lineNo: 1, planLineNo: 1, locationCode: 'A-02-01', skuCode: 'CABLE-01', qty: 120, submitted: true },
+    ],
     createdAt: '2026-10-07T11:00:00.000Z',
     submittedAt: '2026-10-07T15:00:00.000Z',
     submittedBy: 'pda.user',
@@ -470,7 +490,17 @@ export function createInboundDemoBundle(): InboundDemoBundle {
     stagingLocationCode: 'STAGE-IN-01',
     operator: 'pda.user',
     receivedAt: '2026-10-08T10:30:00.000Z',
-    lines: [{ lineNo: 1, skuCode: 'CABLE-01', containerNo: 'C-B07', receivedQty: 20, rejectedQty: 0, goodQty: 20, defectQty: 0 }],
+    lines: [
+      {
+        lineNo: 1,
+        skuCode: 'CABLE-01',
+        containerNo: 'C-B07',
+        receivedQty: 20,
+        rejectedQty: 0,
+        goodQty: 20,
+        defectQty: 0,
+      },
+    ],
   })
   putawayOrders.push({
     putawayNo: 'PA-20261008-0001',
@@ -505,7 +535,12 @@ export function createInboundDemoBundle(): InboundDemoBundle {
         putawayQty: 0,
       }),
     ],
-    { firstArrivalAt: '2026-10-09T08:00:00.000Z', receiptCloseFlag: 'CONFIRMED', receiptClosedBy: 'admin', receiptClosedAt: '2026-10-09T09:00:00.000Z' },
+    {
+      firstArrivalAt: '2026-10-09T08:00:00.000Z',
+      receiptCloseFlag: 'CONFIRMED',
+      receiptClosedBy: 'admin',
+      receiptClosedAt: '2026-10-09T09:00:00.000Z',
+    },
   )
   receiptRecords.push({
     receiptNo: 'RC-20261009-0001',
@@ -638,7 +673,15 @@ export function createInboundDemoBundle(): InboundDemoBundle {
     operator: 'pda.user',
     receivedAt: '2026-10-10T08:40:00.000Z',
     lines: [
-      { lineNo: 1, skuCode: 'SN-DEMO-01', containerNo: 'C-SN01', receivedQty: 2, rejectedQty: 0, goodQty: 2, defectQty: 0 },
+      {
+        lineNo: 1,
+        skuCode: 'SN-DEMO-01',
+        containerNo: 'C-SN01',
+        receivedQty: 2,
+        rejectedQty: 0,
+        goodQty: 2,
+        defectQty: 0,
+      },
     ],
   })
   putawayOrders.push({
@@ -738,11 +781,15 @@ export function createInboundDemoBundle(): InboundDemoBundle {
     containerNo: 'C-M01',
     qualityType: 'GOOD',
     status: 'PENDING',
-    planLines: o0011Lines.map((l) => ({ lineNo: l.lineNo, receiptLineNo: l.lineNo, skuCode: l.skuCode, planQty: l.qty })),
+    planLines: o0011Lines.map((l) => ({
+      lineNo: l.lineNo,
+      receiptLineNo: l.lineNo,
+      skuCode: l.skuCode,
+      planQty: l.qty,
+    })),
     actualLines: [],
     createdAt: '2026-10-11T09:00:00.000Z',
   })
-
 
   const oSelf = order(
     '9001',
@@ -766,21 +813,46 @@ export function createInboundDemoBundle(): InboundDemoBundle {
     '9002',
     'OMS-IN-SKU-FORMS-001',
     [
-      line({ lineNo: 1, skuCode: 'BIG-01', plannedQty: 10, receivedQty: 0, rejectedQty: 0, goodQty: 0, defectQty: 0, putawayQty: 0 }),
-      line({ lineNo: 2, skuCode: 'ODD-01', plannedQty: 10, receivedQty: 0, rejectedQty: 0, goodQty: 0, defectQty: 0, putawayQty: 0 }),
-      line({ lineNo: 3, skuCode: 'BATT-01', plannedQty: 10, receivedQty: 0, rejectedQty: 0, goodQty: 0, defectQty: 0, putawayQty: 0 }),
+      line({
+        lineNo: 1,
+        skuCode: 'BIG-01',
+        plannedQty: 10,
+        receivedQty: 0,
+        rejectedQty: 0,
+        goodQty: 0,
+        defectQty: 0,
+        putawayQty: 0,
+      }),
+      line({
+        lineNo: 2,
+        skuCode: 'ODD-01',
+        plannedQty: 10,
+        receivedQty: 0,
+        rejectedQty: 0,
+        goodQty: 0,
+        defectQty: 0,
+        putawayQty: 0,
+      }),
+      line({
+        lineNo: 3,
+        skuCode: 'BATT-01',
+        plannedQty: 10,
+        receivedQty: 0,
+        rejectedQty: 0,
+        goodQty: 0,
+        defectQty: 0,
+        putawayQty: 0,
+      }),
     ],
     { remark: '演示：大件、异形、带电商品的资料与收货' },
   )
 
-  const core = [o0001, o0002, o0003, o0004, o0005, o0006, o0007, o0008, o0009, o0010, o0011, oSelf, oSkuForms].map((o) =>
-    recomputeInboundOrder(o),
+  const core = [o0001, o0002, o0003, o0004, o0005, o0006, o0007, o0008, o0009, o0010, o0011, oSelf, oSkuForms].map(
+    (o) => recomputeInboundOrder(o),
   )
   const filler = createFillerInboundsForOtherWarehouses()
   // 其它仓填充单里唯一一条“分批收货中”的也补收货记录，保证实收有子记录来源
-  const njPartial = filler.find(
-    (o) => o.warehouseCode === 'US-NJ-01' && o.items.some((i) => i.receivedQty > 0),
-  )
+  const njPartial = filler.find((o) => o.warehouseCode === 'US-NJ-01' && o.items.some((i) => i.receivedQty > 0))
   if (njPartial) {
     receiptRecords.push({
       receiptNo: 'RC-20261010-0001',
@@ -803,7 +875,7 @@ const HOMY = 'C10031'
 /** 其它顶栏仓库各补几条待收货单，避免切换仓后列表全空（验收种子仍在 US-LA-01） */
 function createFillerInboundsForOtherWarehouses(): InboundOrder[] {
   const warehouses = ['US-NJ-01', 'DE-FRA-01', 'HK-WH-01'] as const
-  const methods: InboundOrder['arrivalMethod'][] = ['CONTAINER', 'LTL', 'EXPRESS', 'OTHER']
+  const methods: InboundOrder['arrivalMethod'][] = ['CONTAINER', 'LTL', 'EXPRESS']
   const list: InboundOrder[] = []
   warehouses.forEach((wh, wi) => {
     for (let i = 1; i <= 4; i++) {

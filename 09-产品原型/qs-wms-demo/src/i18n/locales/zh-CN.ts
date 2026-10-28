@@ -849,7 +849,6 @@ const zhCN = {
       CONTAINER: '整柜',
       LTL: '托盘',
       EXPRESS: '散箱快递',
-      OTHER: '其他',
     },
     bizType: {
       STANDARD: '常规备货',
@@ -1650,7 +1649,8 @@ const zhCN = {
       empty: '暂无退货结果；退货单完成后生成结果。',
       attempts: '回传次数',
       items: '结果明细',
-      itemSummary: '预计 {{planned}} · 实收 {{received}}（良品 {{good}}／不良品 {{defect}}）· 拒收 {{rejected}} · 最终短少 {{short}} · 已上架 {{putaway}}',
+      itemSummary:
+        '预计 {{planned}} · 实收 {{received}}（良品 {{good}}／不良品 {{defect}}）· 拒收 {{rejected}} · 最终短少 {{short}} · 已上架 {{putaway}}',
       simulateFailure: '模拟回传失败',
       failureSimulated: '已模拟退货结果回传失败',
       showAll: '查看全部结果',

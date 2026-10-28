@@ -10,7 +10,10 @@ export type ReceiptCloseFlag = 'NOT_CONFIRMED' | 'CONFIRMED'
 
 export type InboundBizType = 'NORMAL' | 'TRANSFER'
 
-export type InboundArrivalMethod = 'CONTAINER' | 'LTL' | 'EXPRESS' | 'OTHER'
+export const INBOUND_ARRIVAL_METHODS = ['CONTAINER', 'LTL', 'EXPRESS'] as const
+export type InboundArrivalMethod = (typeof INBOUND_ARRIVAL_METHODS)[number]
+export const isInboundArrivalMethod = (value: unknown): value is InboundArrivalMethod =>
+  INBOUND_ARRIVAL_METHODS.includes(value as InboundArrivalMethod)
 
 export interface InboundOrderLine {
   lineNo: number

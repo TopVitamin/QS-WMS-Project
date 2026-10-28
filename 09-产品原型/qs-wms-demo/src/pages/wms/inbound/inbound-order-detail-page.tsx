@@ -1,3 +1,4 @@
+import { isInboundArrivalMethod } from '@/types/inbound'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
@@ -82,7 +83,9 @@ export function InboundOrderDetailPage() {
       }),
       col.accessor('status', {
         header: t('common.status'),
-        cell: ({ getValue }) => <StatusBadge meta={inboundOrderStatusMeta[getValue() as keyof typeof inboundOrderStatusMeta]} />,
+        cell: ({ getValue }) => (
+          <StatusBadge meta={inboundOrderStatusMeta[getValue() as keyof typeof inboundOrderStatusMeta]} />
+        ),
       }),
       col.accessor('plannedQty', {
         header: t('inbound.plannedQty'),
@@ -106,7 +109,9 @@ export function InboundOrderDetailPage() {
         cell: ({ getValue }) => (
           <span className="inline-flex items-center gap-1">
             <Num value={getValue()} />
-            {orderStatus === 'COMPLETED' && getValue() > 0 && <TagLabel tone="orange">{t('inbound.shortage')}</TagLabel>}
+            {orderStatus === 'COMPLETED' && getValue() > 0 && (
+              <TagLabel tone="orange">{t('inbound.shortage')}</TagLabel>
+            )}
           </span>
         ),
       }),
@@ -153,7 +158,13 @@ export function InboundOrderDetailPage() {
 
   return (
     <PageContainer
-      title={<DetailTitle title={t('inbound.detailTitle')} code={order.inboundNo} status={inboundOrderStatusMeta[order.status]} />}
+      title={
+        <DetailTitle
+          title={t('inbound.detailTitle')}
+          code={order.inboundNo}
+          status={inboundOrderStatusMeta[order.status]}
+        />
+      }
       actions={
         <>
           <Button variant="outline" asChild>
@@ -196,7 +207,11 @@ export function InboundOrderDetailPage() {
                 { label: t('inbound.plannedQty'), value: sumLines(order, (l) => l.plannedQty) },
                 { label: t('inbound.receivedQty'), value: sumLines(order, (l) => l.receivedQty), tone: 'blue' },
                 { label: t('inbound.rejectedQty'), value: rejectedQty, tone: 'red', hidden: rejectedQty === 0 },
-                { label: t('inbound.unreceivedQty'), value: unreceivedQty, tone: unreceivedQty > 0 ? 'orange' : undefined },
+                {
+                  label: t('inbound.unreceivedQty'),
+                  value: unreceivedQty,
+                  tone: unreceivedQty > 0 ? 'orange' : undefined,
+                },
                 { label: t('inbound.putawayQty'), value: sumLines(order, (l) => l.putawayQty), tone: 'green' },
               ]}
             />
@@ -218,7 +233,7 @@ export function InboundOrderDetailPage() {
               <CodeName code={order.warehouseCode} name={warehouseName} />
             </DescriptionItem>
             <DescriptionItem label={t('inbound.arrivalMethod')}>
-              {order.arrivalMethod ? t(`enum.arrivalMethod.${order.arrivalMethod}`) : <Empty />}
+              {isInboundArrivalMethod(order.arrivalMethod) ? t(`enum.arrivalMethod.${order.arrivalMethod}`) : <Empty />}
             </DescriptionItem>
             <DescriptionItem label={t('inbound.containerNo')}>
               {order.containerNo ? <BizCode>{order.containerNo}</BizCode> : <Empty />}
@@ -266,7 +281,12 @@ export function InboundOrderDetailPage() {
             label: t('inbound.items'),
             count: order.items.length,
             content: (
-              <DataTable data={order.items} columns={lineColumns} getRowId={(line) => String(line.lineNo)} selectable={false} />
+              <DataTable
+                data={order.items}
+                columns={lineColumns}
+                getRowId={(line) => String(line.lineNo)}
+                selectable={false}
+              />
             ),
           },
           {
@@ -445,17 +465,27 @@ function putawayTabColumns(t: Translate, onView: (p: PutawayOrder) => void, onOp
 function exceptionTabColumns(t: Translate, skuName: (code: string) => string) {
   const col = createDataColumns<InboundException>()
   return col.columns([
-    col.accessor('exceptionNo', { header: t('inbound.exceptionNo'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
+    col.accessor('exceptionNo', {
+      header: t('inbound.exceptionNo'),
+      cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
+    }),
     col.accessor('type', { header: t('inbound.exceptionType'), cell: () => t('inbound.exceptionReject') }),
     col.accessor('skuCode', { header: t('common.sku'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
-    col.accessor('skuCode', { id: 'skuName', header: t('masterSku.name'), cell: ({ getValue }) => skuName(getValue()) }),
+    col.accessor('skuCode', {
+      id: 'skuName',
+      header: t('masterSku.name'),
+      cell: ({ getValue }) => skuName(getValue()),
+    }),
     col.accessor('qty', {
       header: t('inbound.exceptionQty'),
       meta: { align: 'right' },
       cell: ({ getValue }) => <Num value={getValue()} />,
     }),
     col.accessor('reason', { header: t('inbound.exceptionReason') }),
-    col.accessor('receiptNo', { header: t('inbound.receiptNo'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
+    col.accessor('receiptNo', {
+      header: t('inbound.receiptNo'),
+      cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
+    }),
     col.accessor('createdAt', {
       header: t('inbound.exceptionTime'),
       cell: ({ getValue }) => <DateTime value={getValue()} />,

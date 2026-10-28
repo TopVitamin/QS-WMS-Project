@@ -38,6 +38,7 @@
 | 常显 | 使用状态 | `Select` 全部/启用/停用 | 精确 |
 | advanced | 主条码 | `Input` | 包含 |
 | advanced | 商品形态 | `Select` 全部/轻小件/大件/异形 | 精确 |
+| advanced | 是否带电 | `Select` 全部/是/否 | 精确 |
 | advanced | 是否启用 SN 管理 | `Select` 全部/是/否 | 精确 |
 | advanced | 是否启用批次/效期 | `Select`（按详细稿可筛字段） | 精确 |
 | advanced | 上游商品标识 | `Input` | 包含 |

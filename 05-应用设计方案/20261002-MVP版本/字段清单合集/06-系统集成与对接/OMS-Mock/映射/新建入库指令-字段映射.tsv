@@ -7,7 +7,7 @@ upstreamNo	消息信封	上游指令号	是	来源＋业务类型＋上游指令
 expectedVersion	消息信封	预期对象版本	是	首次固定 0
 payload.warehouseCode	入库单	仓库编码	是	一期四仓之一
 payload.ownerCode	入库单	货主编码	是	须为启用货主
-payload.arrivalMethod	入库单	到货方式	否	CONTAINER｜LTL｜EXPRESS｜OTHER
+payload.arrivalMethod	入库单	到货方式	否	CONTAINER｜LTL｜EXPRESS
 payload.containerNo	入库单	柜号/箱唛线索	否	整柜或箱唛线索，不等于收货作业容器
 payload.trackingNos	入库单	运单号	否	多行文本；一行一单号
 payload.etaAt	入库单	预计到货时间	否	ISO 8601 UTC

@@ -3,6 +3,7 @@ import type { PutawayOrder, PutawaySourceType } from '@/types/inbound'
 
 export interface PutawayListFilters {
   putawayNo: string
+  receiptNo: string
   sourceNo: string
   containerNo: string
   customerId: string
@@ -16,6 +17,7 @@ export interface PutawayListFilters {
 
 export const emptyPutawayListFilters: PutawayListFilters = {
   putawayNo: '',
+  receiptNo: '',
   sourceNo: '',
   containerNo: '',
   customerId: FILTER_ALL,
@@ -54,6 +56,8 @@ export function matchPutawayListFilters(
 ): boolean {
   if (order.warehouseCode !== warehouseCode) return false
   if (!matchesDocNo(order.putawayNo, filters.putawayNo)) return false
+  if (filters.receiptNo.trim() && !order.receiptNo.toLowerCase().includes(filters.receiptNo.trim().toLowerCase()))
+    return false
   if (filters.sourceNo && !order.sourceNo.toLowerCase().includes(filters.sourceNo.trim().toLowerCase())) return false
   if (filters.containerNo) {
     const container = (order.containerNo ?? '').toLowerCase()

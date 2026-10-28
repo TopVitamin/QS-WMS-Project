@@ -1,3 +1,4 @@
+import { emptyFilters, matchSku } from '@/lib/sku-list-match'
 import { Download, Send } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,73 +17,12 @@ import { Input } from '@/components/ui/input'
 import { usageStatusMeta } from '@/config/status'
 import { useListFilters } from '@/hooks/use-list-filters'
 import { useSkuMasterStatusToggle } from '@/hooks/use-sku-master-status'
-import { FILTER_ALL, matchYesNo, skuMasterRowId, sortByUpdatedAtDesc } from '@/lib/master-data'
-import {
-  matchUpdatedRange,
-  PRODUCT_FORM_I18N,
-  PRODUCT_FORM_OPTIONS,
-  skuDetailPath,
-  skuEditPath,
-} from '@/lib/sku-master'
+import { skuMasterRowId, sortByUpdatedAtDesc } from '@/lib/master-data'
+import { PRODUCT_FORM_I18N, PRODUCT_FORM_OPTIONS, skuDetailPath, skuEditPath } from '@/lib/sku-master'
 import { codeNameText } from '@/lib/typography'
 import { useDb } from '@/mock/db'
 import type { SkuMaster, UsageStatus } from '@/types/wms'
 import { MockMasterPushDialog } from './mock-master-push-dialog'
-
-interface Filters {
-  ownerCode: string
-  code: string
-  name: string
-  status: string
-  primaryBarcode: string
-  productForm: string
-  snEnabled: string
-  batchEnabled: string
-  expiryEnabled: string
-  upstreamSkuId: string
-  updatedFrom: string
-  updatedTo: string
-}
-
-const emptyFilters: Filters = {
-  ownerCode: FILTER_ALL,
-  code: '',
-  name: '',
-  status: FILTER_ALL,
-  primaryBarcode: '',
-  productForm: FILTER_ALL,
-  snEnabled: FILTER_ALL,
-  batchEnabled: FILTER_ALL,
-  expiryEnabled: FILTER_ALL,
-  upstreamSkuId: '',
-  updatedFrom: '',
-  updatedTo: '',
-}
-
-function matchSku(row: SkuMaster, filters: Filters): boolean {
-  if (filters.ownerCode !== FILTER_ALL && row.ownerCode !== filters.ownerCode) return false
-  if (filters.code && !row.code.toLowerCase().includes(filters.code.trim().toLowerCase())) return false
-  if (filters.name && !row.name.includes(filters.name.trim())) return false
-  if (filters.status !== FILTER_ALL && row.status !== filters.status) return false
-  if (
-    filters.primaryBarcode &&
-    !(row.primaryBarcode ?? '').toLowerCase().includes(filters.primaryBarcode.trim().toLowerCase())
-  ) {
-    return false
-  }
-  if (filters.productForm !== FILTER_ALL && row.productForm !== filters.productForm) return false
-  if (!matchYesNo(row.snEnabled, filters.snEnabled)) return false
-  if (!matchYesNo(row.batchEnabled, filters.batchEnabled)) return false
-  if (!matchYesNo(row.expiryEnabled, filters.expiryEnabled)) return false
-  if (
-    filters.upstreamSkuId &&
-    !row.upstreamSkuId.toLowerCase().includes(filters.upstreamSkuId.trim().toLowerCase())
-  ) {
-    return false
-  }
-  if (!matchUpdatedRange(row.updatedAt, filters.updatedFrom, filters.updatedTo)) return false
-  return true
-}
 
 export function SkuListPage() {
   const { t } = useTranslation()
@@ -92,10 +32,7 @@ export function SkuListPage() {
   const toggleStatus = useSkuMasterStatusToggle()
   const { filters, draft, setDraft, applySearch, reset } = useListFilters(emptyFilters)
 
-  const rows = useMemo(
-    () => sortByUpdatedAtDesc(skuMasters.filter((m) => matchSku(m, filters))),
-    [skuMasters, filters],
-  )
+  const rows = useMemo(() => sortByUpdatedAtDesc(skuMasters.filter((m) => matchSku(m, filters))), [skuMasters, filters])
 
   const columns = useMemo(() => {
     const customerName = (ownerCode: string) => customers.find((c) => c.code === ownerCode)?.name
@@ -229,7 +166,8 @@ export function SkuListPage() {
       }
     >
       <Panel className="p-4">
-        <FilterBar columns={6}
+        <FilterBar
+          columns={6}
           onSearch={applySearch}
           onReset={reset}
           advanced={
@@ -242,11 +180,17 @@ export function SkuListPage() {
                   options={PRODUCT_FORM_OPTIONS.map((pf) => ({ value: pf, label: t(PRODUCT_FORM_I18N[pf]) }))}
                 />
               </FilterItem>
+              <FilterItem label={t('masterSku.isBattery')}>
+                <YesNoFilter value={draft.isBattery} onValueChange={(v) => setDraft({ ...draft, isBattery: v })} />
+              </FilterItem>
               <FilterItem label={t('masterSku.snEnabled')}>
                 <YesNoFilter value={draft.snEnabled} onValueChange={(v) => setDraft({ ...draft, snEnabled: v })} />
               </FilterItem>
               <FilterItem label={t('masterSku.batchEnabled')}>
-                <YesNoFilter value={draft.batchEnabled} onValueChange={(v) => setDraft({ ...draft, batchEnabled: v })} />
+                <YesNoFilter
+                  value={draft.batchEnabled}
+                  onValueChange={(v) => setDraft({ ...draft, batchEnabled: v })}
+                />
               </FilterItem>
               <FilterItem label={t('masterSku.expiryEnabled')}>
                 <YesNoFilter

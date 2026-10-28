@@ -22,15 +22,15 @@ const labels = {
     '录入生产日期或失效日期，系统按保质期天数计算另一日期；计算后仍可手动修改。',
     'Enter either date. The other is calculated from shelf life and can be edited afterward.',
   ],
-  good: ['正常品实际', 'Good on hand'],
-  goodShort: ['正常', 'Good'],
+  good: ['良品实际', 'Good on hand'],
+  goodShort: ['良品', 'Good'],
   defective: ['不良品实际', 'Defective on hand'],
   defectiveShort: ['不良', 'Defective'],
   orderReserved: ['订单预占', 'Order reserved'],
   actual: ['库存数量', 'On hand'],
   preoccupied: ['预占', 'Reserved'],
-  available: ['可用', 'Available'],
-  availableQty: ['可用数量', 'Available qty'],
+  available: ['可接单量', 'Order-acceptance qty'],
+  availableQty: ['可接单量', 'Order-acceptance qty'],
   allocated: ['已分配', 'Allocated'],
   allocatedHint: [
     '已排给拣货任务或其他出库指定；货仍在库位，不能再分配',
@@ -56,7 +56,7 @@ const labels = {
   serialNo: ['SN', 'Serial no.'],
   serialStatusLabel: ['在库状态', 'Stock status'],
   notAllocatable: ['不参与分配', 'Not allocatable'],
-  negativeAvailable: ['正常品不足', 'Good stock short'],
+  negativeAvailable: ['良品不足', 'Good stock short'],
   negativeHint: [
     '数据不满足非负库存约束，已阻断相关操作，请核对原业务记录',
     'Inventory constraint violation; affected operations are blocked. Check source records.',
@@ -100,7 +100,7 @@ const stock = {
   viewSerial: ['SN台账', 'Serial register'],
   exportView: ['导出当前视角', 'Export current view'],
   skuKeywordPlaceholder: ['SKU编码或名称，空格分隔多个', 'SKU code or name; separate with spaces'],
-  locationPlaceholder: ['库位编码或名称', 'Location code or name'],
+  locationPlaceholder: ['库位编码', 'Location code'],
   batchPlaceholder: ['批次号', 'Batch no.'],
   containerPlaceholder: ['容器号，模糊匹配', 'Container no., partial match'],
   serialPlaceholder: ['完整 SN', 'Full serial no.'],
@@ -110,7 +110,7 @@ const stock = {
   totalBar: ['合计（当前筛选）', 'Totals (current filters)'],
   skuCount: ['SKU 数', 'SKUs'],
   totalActual: ['实际合计', 'On-hand total'],
-  totalBreakdown: ['正常 {{good}}，不良 {{defective}}', 'good {{good}}, defective {{defective}}'],
+  totalBreakdown: ['良品 {{good}}，不良 {{defective}}', 'good {{good}}, defective {{defective}}'],
   empty: ['当前仓库和筛选条件下没有库存', 'No stock for this warehouse and filters'],
   skuTitle: ['SKU库存', 'SKU inventory'],
   balanceTitle: ['批次库存', 'Batch inventory'],
@@ -151,7 +151,7 @@ const stock = {
 const convert = {
   title: ['品质转换', 'Quality conversion'],
   description: [
-    '在原库位、原批次把正常品转为不良品，不搬实物',
+    '在原库位、原批次把良品转为不良品，不搬实物',
     'Converts good stock to defective in place; nothing is moved',
   ],
   convertible: ['可转换', 'Convertible'],
@@ -167,16 +167,16 @@ const convert = {
   ownerNotice: ['货主通知结果', 'Owner notification'],
   preview: ['确认后', 'After confirmation'],
   previewBalance: [
-    '本行：正常品 {{goodFrom}}→{{goodTo}}，不良品 {{badFrom}}→{{badTo}}，实际总量不变',
+    '本行：良品 {{goodFrom}}→{{goodTo}}，不良品 {{badFrom}}→{{badTo}}，实际总量不变',
     'This location: good {{goodFrom}}→{{goodTo}}, defective {{badFrom}}→{{badTo}}; on-hand total unchanged',
   ],
   previewSku: [
-    'SKU：预占 {{preFrom}}→{{preTo}}，可用 {{availFrom}}→{{availTo}}',
-    'SKU: reserved {{preFrom}}→{{preTo}}, available {{availFrom}}→{{availTo}}',
+    'SKU：预占 {{preFrom}}→{{preTo}}，可接单量 {{availFrom}}→{{availTo}}',
+    'SKU: reserved {{preFrom}}→{{preTo}}, order-acceptance qty {{availFrom}}→{{availTo}}',
   ],
   negativeWarn: [
-    '转换将导致负可用库存，不能提交。请先处理相关订单预占，再重试',
-    'Available goes negative: reserved good stock is short. Verified damage is still converted; affected orders follow shortage rules',
+    '转换将导致负可接单量，不能提交。请先处理相关订单预占，再重试',
+    'Order-acceptance qty goes negative: reserved good stock is short. Verified damage is still converted; affected orders follow shortage rules',
   ],
   submit: ['确认转换', 'Confirm conversion'],
   success: ['已把 {{qty}} 件转为不良品', '{{qty}} units converted to defective'],
@@ -188,7 +188,7 @@ const convert = {
     '{{selected}} serials selected; must equal quantity {{qty}}',
   ],
   notAllowed: [
-    '只有存储、拣货库位上未分配且不在盘点中的正常品可以转换',
+    '只有存储、拣货库位上未分配且不在盘点中的良品可以转换',
     'Only unallocated good stock in storage or pick locations, not under count, can be converted',
   ],
 } as const
@@ -246,8 +246,8 @@ const logs = {
 const basis = {
   title: ['口径说明', 'Quantity basis'],
   intro: [
-    'SKU 看可用数量，批次看可分配；订单预占不等于已分配。',
-    'SKU shows available qty; batch shows allocatable. Order reserved is not allocated.',
+    'SKU 看可接单量，批次看可分配；订单预占不等于已分配。',
+    'SKU shows order-acceptance qty; batch shows allocatable. Order reserved is not allocated.',
   ],
   actual: [
     '库存数量：按当前行统计的实际库存；批次行是本库位本批次，非批次商品批次为空。',
@@ -258,8 +258,8 @@ const basis = {
     'Order reserved: total open regular-outbound reservations at the SKU good-stock level; no location or batch.',
   ],
   available: [
-    '可用数量：SKU 良品实际－订单预占，回答“还能接多少单”。',
-    'Available qty: good on hand minus order reserved; how much new demand can be accepted.',
+    '可接单量：SKU 良品实际－订单预占，回答“还能接多少单”。',
+    'Order-acceptance qty: good on hand minus order reserved; how much new demand can be accepted.',
   ],
   allocated: [
     '已分配：批次库位层已排给拣货任务或其他出库指定、尚未拣走的数量；货仍在库位。',
@@ -376,12 +376,12 @@ const stocktake = {
   ],
   gain: ['盘盈', 'Gain'],
   loss: ['盘亏', 'Loss'],
-  goodChange: ['正常品 {{change}}', 'Good {{change}}'],
+  goodChange: ['良品 {{change}}', 'Good {{change}}'],
   badChange: ['不良品 {{change}}', 'Defective {{change}}'],
   noDiff: ['全部无差异，确认后只解冻', 'No variances; confirming only releases the freeze'],
   negativeWarn: [
     '确认将导致负库存：{{skus}}。本次不能提交，实盘记录保留，请先处理相关占用',
-    'Available goes negative after confirmation: {{skus}}. Losses are still adjusted; affected orders follow shortage rules',
+    'Order-acceptance qty goes negative after confirmation: {{skus}}. Losses are still adjusted; affected orders follow shortage rules',
   ],
   pendingRelease: ['确认后解除这些 SKU 的待核对', 'Pending review on these SKUs is released after confirmation'],
   confirmSuccess: ['盘点单 {{no}} 已完成，库存已按差异调整', 'Stocktake {{no}} completed; stock adjusted'],
@@ -435,7 +435,7 @@ const serialStatuses = {
 const qtyConditions = {
   HAS_ACTUAL: ['有实际', 'Has stock'],
   ZERO_ACTUAL: ['零实际', 'No stock'],
-  ZERO_AVAILABLE: ['零可用', 'Zero available'],
+  ZERO_AVAILABLE: ['零可接单量', 'Zero order-acceptance qty'],
 } as const
 const allocatableConditions = {
   POSITIVE: ['大于 0', 'Above 0'],
@@ -447,7 +447,7 @@ const reasons = {
 } as const
 const expiryPending = {
   COUNTING: ['盘点中', 'under count'],
-  RESERVED: ['SKU可用不足', 'Insufficient available stock'],
+  RESERVED: ['SKU可接单量不足', 'Insufficient order-acceptance qty'],
   ALLOCATED: ['仍有已分配', 'still allocated'],
   RETRY: ['待系统重试', 'awaiting system retry'],
 } as const
@@ -527,9 +527,9 @@ const errors = {
     'Blocked: negative inventory for {{sku}} (good {{actual}}, reserved/allocated {{reserved}}). Resolve reservations first.',
   ],
   notFound: ['记录不存在或已变化，请刷新', 'Record not found or changed; refresh and retry'],
-  notGood: ['只有正常品可以转换', 'Only good stock can be converted'],
+  notGood: ['只有良品可以转换', 'Only good stock can be converted'],
   convertLocation: [
-    '只有存储、拣货库位上的正常品可以人工转换',
+    '只有存储、拣货库位上的良品可以人工转换',
     'Only good stock in storage or pick locations can be converted manually',
   ],
   counting: ['{{sku}} 正在盘点（{{no}}），不能变动库存', '{{sku}} is under count ({{no}}); stock cannot change'],

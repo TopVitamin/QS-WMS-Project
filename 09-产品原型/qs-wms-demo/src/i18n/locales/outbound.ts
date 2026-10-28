@@ -44,8 +44,8 @@ const labels = {
   serial: ['序列号', 'Serial numbers'],
   quality: ['品质', 'Quality'],
   allocated: ['已分配', 'Allocated'],
-  allocatable: ['库位可分配', 'Location allocatable'],
-  available: ['SKU可用', 'SKU available'],
+  allocatable: ['库位可分配', 'Location allocatable qty'],
+  available: ['SKU可接单量', 'SKU order-acceptance qty'],
   allocationStatus: ['分配状态', 'Allocation status'],
   pending: ['待核对', 'Pending check'],
   normal: ['正常', 'Normal'],
@@ -333,8 +333,8 @@ const errors = {
   channel: ['物流渠道已停用或不存在', 'Shipping channel is missing or disabled.'],
   sku: ['{{sku}}不存在或已停用，请检查本货主商品', '{{sku}} is missing or disabled. Check the owner SKU.'],
   available: [
-    '{{sku}}需求{{demand}}，可用{{available}}，整单拒收',
-    '{{sku}} demand {{demand}}, available {{available}}. The whole order was rejected.',
+    '{{sku}}需求{{demand}}，可接单量{{available}}，整单拒收',
+    '{{sku}} demand {{demand}}, order-acceptance qty {{available}}. The whole order was rejected.',
   ],
   specified: [
     '指定库存须为本仓本货主的在库不良品，数量须与需求一致',
@@ -364,14 +364,35 @@ const errors = {
     'This container belongs to another warehouse. Use a container from the current warehouse.',
   ],
   fbaContainerOwner: ['容器货主与本单不一致', 'The container owner does not match this order.'],
-  fbaContainerType: ['FBA 只能按箱或托复核，且容器类型须与档案一致', 'FBA verification requires a carton or pallet matching the container archive.'],
-  fbaContainerBusy: ['该容器不是空闲档案，或已被其他未完结业务占用', 'This container is not idle or is in use by another open process.'],
-  fbaParentMissing: ['父托档案不存在，请先在本仓建档', 'The parent pallet is not registered. Create it in this warehouse first.'],
+  fbaContainerType: [
+    'FBA 只能按箱或托复核，且容器类型须与档案一致',
+    'FBA verification requires a carton or pallet matching the container archive.',
+  ],
+  fbaContainerBusy: [
+    '该容器不是空闲档案，或已被其他未完结业务占用',
+    'This container is not idle or is in use by another open process.',
+  ],
+  fbaParentMissing: [
+    '父托档案不存在，请先在本仓建档',
+    'The parent pallet is not registered. Create it in this warehouse first.',
+  ],
   fbaParentOwner: ['父托货主与本单不一致', 'The parent pallet owner does not match this order.'],
-  fbaParentType: ['父容器须为未嵌套的托，且箱与父托关系不能在作业中变更', 'The parent must be a top-level pallet, and a carton relationship cannot change during an open process.'],
-  fbaParentBusy: ['父托不是空闲档案，或已被其他未完结业务占用', 'The parent pallet is not idle or is in use by another open process.'],
-  fbaMixedContent: ['托已有子箱内容时，不能再直接记录托内商品', 'A pallet with carton contents cannot also hold directly recorded goods.'],
-  fbaContainerContent: ['FBA 箱托内容与本单已复核／实发数量、批次或 SN 不一致', 'FBA carton or pallet contents do not match this order’s verified or shipped quantity, batch or serial numbers.'],
+  fbaParentType: [
+    '父容器须为未嵌套的托，且箱与父托关系不能在作业中变更',
+    'The parent must be a top-level pallet, and a carton relationship cannot change during an open process.',
+  ],
+  fbaParentBusy: [
+    '父托不是空闲档案，或已被其他未完结业务占用',
+    'The parent pallet is not idle or is in use by another open process.',
+  ],
+  fbaMixedContent: [
+    '托已有子箱内容时，不能再直接记录托内商品',
+    'A pallet with carton contents cannot also hold directly recorded goods.',
+  ],
+  fbaContainerContent: [
+    'FBA 箱托内容与本单已复核／实发数量、批次或 SN 不一致',
+    'FBA carton or pallet contents do not match this order’s verified or shipped quantity, batch or serial numbers.',
+  ],
   fbaWeight: ['FBA 复核不采集箱重或托重', 'FBA verification does not collect carton or pallet weight.'],
   ship: [
     '已拣须全部复核，且满足本类型足量／缺量条件；零实发不能结案',
@@ -393,7 +414,7 @@ const errors = {
 } as const
 const actions = {
   RESET_PUTBACK_LINE: ['重录返库落位', 'Redo put-back placements'],
-  RESERVE: ['订单占用变化', 'Order reservation'],
+  RESERVE: ['订单预占变化', 'Order reservation'],
   CREATE: ['接收指令／创建', 'Receive / create'],
   CHANGE: ['变更指令', 'Change instruction'],
   CANCEL: ['取消', 'Cancel'],
@@ -749,25 +770,55 @@ const ui = {
   stationFbaTypeTitle: ['FBA 须按随打包装箱复核', 'FBA must be verified while packing'],
   stationFbaTypeDetail: ['请选择与容器档案类型一致的箱或托', 'Choose a carton or pallet matching its archive.'],
   stationFbaMissingTitle: ['容器档案未建', 'Container archive is missing'],
-  stationFbaMissingDetail: ['先在当前仓库的容器管理中建档，再提交复核', 'Create the archive in this warehouse’s Container Management, then submit verification.'],
+  stationFbaMissingDetail: [
+    '先在当前仓库的容器管理中建档，再提交复核',
+    'Create the archive in this warehouse’s Container Management, then submit verification.',
+  ],
   stationFbaWarehouseTitle: ['容器不属于当前仓', 'Container belongs to another warehouse'],
-  stationFbaWarehouseDetail: ['请扫描或输入当前仓库的容器号', 'Scan or enter a container registered in the current warehouse.'],
+  stationFbaWarehouseDetail: [
+    '请扫描或输入当前仓库的容器号',
+    'Scan or enter a container registered in the current warehouse.',
+  ],
   stationFbaOwnerTitle: ['容器货主不匹配', 'Container owner does not match'],
-  stationFbaOwnerDetail: ['箱或托必须与当前 FBA 出库单属于同一货主', 'The carton or pallet must belong to the same owner as this FBA order.'],
+  stationFbaOwnerDetail: [
+    '箱或托必须与当前 FBA 出库单属于同一货主',
+    'The carton or pallet must belong to the same owner as this FBA order.',
+  ],
   stationFbaBusyTitle: ['容器当前不可用', 'Container is unavailable'],
-  stationFbaBusyDetail: ['请使用空闲容器，或确认该容器没有其他未完结业务', 'Use an idle container or finish its other open process first.'],
+  stationFbaBusyDetail: [
+    '请使用空闲容器，或确认该容器没有其他未完结业务',
+    'Use an idle container or finish its other open process first.',
+  ],
   stationFbaParentMissingTitle: ['父托档案未建', 'Parent pallet archive is missing'],
-  stationFbaParentMissingDetail: ['先在当前仓库的容器管理中建立同仓父托档案', 'Create the parent pallet archive in this warehouse first.'],
+  stationFbaParentMissingDetail: [
+    '先在当前仓库的容器管理中建立同仓父托档案',
+    'Create the parent pallet archive in this warehouse first.',
+  ],
   stationFbaParentOwnerTitle: ['父托货主不匹配', 'Parent pallet owner does not match'],
-  stationFbaParentOwnerDetail: ['父托须与当前 FBA 出库单属于同一货主', 'The parent pallet must belong to the same owner as this FBA order.'],
+  stationFbaParentOwnerDetail: [
+    '父托须与当前 FBA 出库单属于同一货主',
+    'The parent pallet must belong to the same owner as this FBA order.',
+  ],
   stationFbaParentTypeTitle: ['父托关系不符合规则', 'Invalid parent pallet relationship'],
-  stationFbaParentTypeDetail: ['箱只能关联未嵌套的托；同一未完结作业中不能更换父托', 'A carton can link only to a top-level pallet. Do not change the parent during an open process.'],
+  stationFbaParentTypeDetail: [
+    '箱只能关联未嵌套的托；同一未完结作业中不能更换父托',
+    'A carton can link only to a top-level pallet. Do not change the parent during an open process.',
+  ],
   stationFbaParentBusyTitle: ['父托当前不可用', 'Parent pallet is unavailable'],
-  stationFbaParentBusyDetail: ['请使用空闲且未被其他未完结业务占用的父托', 'Use an idle parent pallet that is not in another open process.'],
+  stationFbaParentBusyDetail: [
+    '请使用空闲且未被其他未完结业务占用的父托',
+    'Use an idle parent pallet that is not in another open process.',
+  ],
   stationFbaMixedContentTitle: ['托内内容不能重复登记', 'Pallet contents cannot be recorded twice'],
-  stationFbaMixedContentDetail: ['托关联子箱时只汇总子箱内容，不在托上重复录商品', 'When a pallet carries cartons, record goods in the cartons and let the pallet summarize them.'],
+  stationFbaMixedContentDetail: [
+    '托关联子箱时只汇总子箱内容，不在托上重复录商品',
+    'When a pallet carries cartons, record goods in the cartons and let the pallet summarize them.',
+  ],
   stationFbaNoWeightTitle: ['FBA 不采集容器重量', 'FBA does not collect container weight'],
-  stationFbaNoWeightDetail: ['FBA 装箱不录重量、体积、预约或标签信息', 'FBA packing does not record weight, volume, appointments or labels.'],
+  stationFbaNoWeightDetail: [
+    'FBA 装箱不录重量、体积、预约或标签信息',
+    'FBA packing does not record weight, volume, appointments or labels.',
+  ],
   stationSortUsedTitle: ['本单已有随分拣复核记录', 'This order already has a verify-while-sorting record'],
   stationSortUsedDetail: [
     '同一张单只记一条随分拣复核，请改选随打包装箱',
@@ -793,12 +844,18 @@ const ui = {
     '{{count}} units still to verify; pack the next container',
   ],
   stationSubmittedDone: ['{{no}} 已全部复核，扫描下一张出库单', '{{no}} fully verified. Scan the next order'],
-  problemFbaContainer: ['FBA箱托档案或SKU／批次／SN内容未闭合', 'FBA container archives or SKU, batch or serial contents are incomplete'],
+  problemFbaContainer: [
+    'FBA箱托档案或SKU／批次／SN内容未闭合',
+    'FBA container archives or SKU, batch or serial contents are incomplete',
+  ],
 } as const
 /** PDA拣货：按库位一站一站拣（PDA拣货前端Demo版PRD） */
 const pdaPick = {
   title: ['拣货', 'Picking'],
-  scanTask: ['混合波次扫描波次号；单任务可扫任务号或出库单号', 'Scan the wave number for a mixed wave; scan a task or outbound number for a single-order task.'],
+  scanTask: [
+    '混合波次扫描波次号；单任务可扫任务号或出库单号',
+    'Scan the wave number for a mixed wave; scan a task or outbound number for a single-order task.',
+  ],
   scanWaveFirst: ['请先扫描波次号进入混合波次任务', 'Scan the wave number to open a mixed-wave task.'],
   listTitle: ['待拣任务（{{count}}）', 'Tasks to pick ({{count}})'],
   listEmpty: ['当前仓库没有待拣的任务', 'No pick tasks in this warehouse'],

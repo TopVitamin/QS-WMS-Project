@@ -1,3 +1,4 @@
+import { containerDisableBlockers } from '@/lib/container-derive'
 import type { ContainerMaster, ContainerStatus, ContainerType, ContainerSource } from '@/types/wms'
 import type { PutawayOrder } from '@/types/inbound'
 import type { SeedData } from './seed'
@@ -19,8 +20,7 @@ export interface CreateContainerInput {
   remark?: string
 }
 
-const keyOf = (warehouseCode: string, containerNo: string) =>
-  `${warehouseCode}|${containerNo.trim().toUpperCase()}`
+const keyOf = (warehouseCode: string, containerNo: string) => `${warehouseCode}|${containerNo.trim().toUpperCase()}`
 
 export function findContainer(
   containers: ContainerMaster[],
@@ -288,6 +288,11 @@ export function setContainerStatusAction(
   )
   if (idx < 0) return { ok: false, errorKey: 'container.error.notFound' }
   const row = state.containers[idx]
+  if (input.status === 'DISABLED') {
+    const blockers = containerDisableBlockers(row, state)
+    if (blockers.length)
+      return { ok: false, errorKey: 'container.error.busy', params: { refs: blockers.map((b) => b.ref).join(', ') } }
+  }
   if (input.status === 'IDLE' && row.status !== 'DISABLED' && row.status !== 'IDLE') {
     return { ok: false, errorKey: 'container.error.busy' }
   }

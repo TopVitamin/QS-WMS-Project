@@ -47,7 +47,11 @@ export function containerContents(container: ContainerMaster, state: SeedData): 
       state.outboundVerifications.some(
         (verification) =>
           !verification.deleted &&
-          sameContainer(container, state.outboundOrders.find((o) => o.no === verification.orderNo)?.warehouseCode ?? '', verification.parentContainerNo) &&
+          sameContainer(
+            container,
+            state.outboundOrders.find((o) => o.no === verification.orderNo)?.warehouseCode ?? '',
+            verification.parentContainerNo,
+          ) &&
           childNos.has(norm(verification.containerNo)) &&
           verification.lines.some((line) => line.effectiveQty > 0),
       )
@@ -56,7 +60,8 @@ export function containerContents(container: ContainerMaster, state: SeedData): 
         const order = state.outboundOrders.find((o) => o.no === verification.orderNo)
         if (verification.deleted || !order || order.warehouseCode !== container.warehouseCode) return false
         const isDirect = sameContainer(container, order.warehouseCode, verification.containerNo)
-        const isChild = sameContainer(container, order.warehouseCode, verification.parentContainerNo) &&
+        const isChild =
+          sameContainer(container, order.warehouseCode, verification.parentContainerNo) &&
           childNos.has(norm(verification.containerNo))
         if (childHasContent && isDirect) return false
         return (isDirect || isChild) && verification.lines.some((line) => line.effectiveQty > 0)
@@ -133,7 +138,9 @@ export function containerSummary(contents: ContainerContentLine[]) {
   return {
     skus: new Set(contents.map((c) => c.skuCode)).size,
     qty: contents.reduce((n, c) => n + c.qty, 0),
-    batches: new Set(contents.map((c) => [c.batchNo ?? '', c.productionDate ?? ''].join('|')).filter((key) => key !== '|')).size,
+    batches: new Set(
+      contents.map((c) => [c.batchNo ?? '', c.productionDate ?? ''].join('|')).filter((key) => key !== '|'),
+    ).size,
     serials: contents.reduce((n, c) => n + (c.serialNos?.length ?? 0), 0),
   }
 }
@@ -179,4 +186,65 @@ export function containerRelatedDocs(container: ContainerMaster, state: SeedData
     if (!unique.has(key) || unique.get(key)!.at < doc.at) unique.set(key, doc)
   })
   return [...unique.values()].sort((a, b) => b.at.localeCompare(a.at))
+}
+
+export interface ContainerDisableBlocker {
+  kind: 'INVENTORY' | 'PUTAWAY' | 'INBOUND' | 'RETURN' | 'OUTBOUND' | 'STATUS'
+  ref: string
+  qty?: number
+}
+
+/** Check real inventory and unfinished references even if the container status is stale. */
+export function containerDisableBlockers(container: ContainerMaster, state: SeedData): ContainerDisableBlocker[] {
+  const rows: ContainerDisableBlocker[] = []
+  const names = new Set([
+    container.containerNo.toUpperCase(),
+    ...state.containers
+      .filter(
+        (c) =>
+          c.warehouseCode === container.warehouseCode &&
+          c.parentContainerNo?.toUpperCase() === container.containerNo.toUpperCase(),
+      )
+      .map((c) => c.containerNo.toUpperCase()),
+  ])
+  const ids = new Set([...names].map((name) => containerIdOf(container.warehouseCode, name)))
+  const matches = (warehouse: string, name?: string) =>
+    warehouse === container.warehouseCode && Boolean(name && names.has(name.toUpperCase()))
+  state.inventory
+    .filter((r) => r.warehouseCode === container.warehouseCode && ids.has(r.containerId) && r.onHandQty > 0)
+    .forEach((r) => rows.push({ kind: 'INVENTORY', ref: r.locationCode, qty: r.onHandQty }))
+  state.putawayOrders
+    .filter((p) => p.status !== 'COMPLETED' && matches(p.warehouseCode, p.containerNo))
+    .forEach((p) => rows.push({ kind: 'PUTAWAY', ref: p.putawayNo }))
+  for (const receipt of state.receiptRecords) {
+    const order = state.inbounds.find((o) => o.inboundNo === receipt.inboundNo)
+    if (
+      order &&
+      !['COMPLETED', 'CANCELLED'].includes(order.status) &&
+      receipt.lines.some((l) => matches(receipt.warehouseCode, l.containerNo))
+    )
+      rows.push({ kind: 'INBOUND', ref: order.inboundNo })
+  }
+  for (const receipt of state.returnReceipts) {
+    const order = state.returnOrders.find((o) => o.returnNo === receipt.returnNo)
+    if (
+      order &&
+      !['COMPLETED', 'CANCELLED'].includes(order.status) &&
+      receipt.lines.some((l) => matches(receipt.warehouseCode, l.containerNo))
+    )
+      rows.push({ kind: 'RETURN', ref: order.returnNo })
+  }
+  for (const v of state.outboundVerifications) {
+    const order = state.outboundOrders.find((o) => o.no === v.orderNo)
+    if (
+      !v.deleted &&
+      order &&
+      !['SHIPPED', 'CANCELLED'].includes(order.status) &&
+      (matches(order.warehouseCode, v.containerNo) || matches(order.warehouseCode, v.parentContainerNo))
+    )
+      rows.push({ kind: 'OUTBOUND', ref: order.no })
+  }
+  if (['PUTAWAYING', 'IN_STOCK', 'OUTBOUND', 'SHIPPED'].includes(container.status))
+    rows.push({ kind: 'STATUS', ref: container.status })
+  return [...new Map(rows.map((r) => [`${r.kind}:${r.ref}:${r.qty ?? ''}`, r])).values()]
 }

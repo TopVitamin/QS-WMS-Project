@@ -198,6 +198,13 @@ export function PutawayListPage() {
           onReset={list.reset}
           advanced={
             <>
+              <FilterItem label={t('putaway.receiptNo')}>
+                <Input
+                  value={draft.receiptNo}
+                  placeholder={t('common.inputPlaceholder')}
+                  onChange={(e) => setDraft({ ...draft, receiptNo: e.target.value })}
+                />
+              </FilterItem>
               <FilterItem label={t('putaway.sourceType')}>
                 <OptionSelect
                   allOption

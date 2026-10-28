@@ -1,3 +1,4 @@
+import { isInboundArrivalMethod } from '@/types/inbound'
 import type { DbState } from './db'
 import { currentOperator } from './current-operator'
 import { carrierHasEnabledChannels } from '@/lib/carrier-master'
@@ -97,6 +98,8 @@ function locationWorkReferences(state: DbState): LocationWorkReferences {
 export function createMasterActions(get: () => DbState, set: (patch: Partial<DbState>) => void): MasterActions {
   return {
     updateWarehouseMaster: (code, patch) => {
+      if (patch.defaultReceiptMethod !== undefined && !isInboundArrivalMethod(patch.defaultReceiptMethod))
+        return { ok: false, errorKey: 'alignment.invalidArrivalMethod' }
       const idx = get().warehouseMasters.findIndex((w) => w.code === code)
       if (idx < 0) return { ok: false, errorKey: 'masterWarehouse.notFound' }
       const prev = get().warehouseMasters[idx]
@@ -335,12 +338,7 @@ export function createMasterActions(get: () => DbState, set: (patch: Partial<DbS
       if (prev.status === status) return { ok: true }
       if (status === 'DISABLED') {
         const state = get()
-        const codes = blockingLocationCodes(
-          prev,
-          state.locationMasters,
-          state.inventory,
-          locationWorkReferences(state),
-        )
+        const codes = blockingLocationCodes(prev, state.locationMasters, state.inventory, locationWorkReferences(state))
         if (codes.length > 0) return { ok: false, errorKey: 'masterZone.error.disableOccupied' }
       }
       const next: ZoneMaster = {
@@ -595,9 +593,14 @@ export function createMasterActions(get: () => DbState, set: (patch: Partial<DbS
         })
       }
 
-      const primaryForOwner = masters.find((m) => m.ownerCode === prev.ownerCode && m.code === prev.skuCode)?.primaryBarcode
+      const primaryForOwner = masters.find(
+        (m) => m.ownerCode === prev.ownerCode && m.code === prev.skuCode,
+      )?.primaryBarcode
       const skus = get().skus.map((s) =>
-        s.code === prev.skuCode && get().skuMasters.some((m) => m.ownerCode === prev.ownerCode && m.code === prev.skuCode && m.customerId === s.customerId)
+        s.code === prev.skuCode &&
+        get().skuMasters.some(
+          (m) => m.ownerCode === prev.ownerCode && m.code === prev.skuCode && m.customerId === s.customerId,
+        )
           ? { ...s, barcode: primaryForOwner ?? '' }
           : s,
       )

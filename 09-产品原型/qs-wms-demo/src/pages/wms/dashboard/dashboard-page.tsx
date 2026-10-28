@@ -80,7 +80,9 @@ export function DashboardPage() {
       trend,
       orderDist,
       orderTotal: outbound.length,
-      recent: inbounds.slice(0, 6),
+      recent: [...inbounds]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.inboundNo.localeCompare(a.inboundNo))
+        .slice(0, 6),
     }
   }, [allInbounds, allOutbound, allPutawayOrders, warehouse])
 
@@ -147,18 +149,18 @@ export function DashboardPage() {
               {t('dashboard.inboundTrendEmpty')}
             </div>
           ) : (
-          <div className="flex h-44 items-end gap-3">
-            {data.trend.map((d) => (
-              <div key={d.label} className="flex flex-1 flex-col items-center gap-1.5">
-                <span className="text-xs text-muted-foreground tabular-nums">{d.count}</span>
-                <div
-                  className="w-full max-w-12 rounded-t bg-primary/85 transition-all hover:bg-primary"
-                  style={{ height: `${(d.count / maxTrend) * 120 + 4}px` }}
-                />
-                <span className="text-xs text-muted-foreground tabular-nums">{d.label}</span>
-              </div>
-            ))}
-          </div>
+            <div className="flex h-44 items-end gap-3">
+              {data.trend.map((d) => (
+                <div key={d.label} className="flex flex-1 flex-col items-center gap-1.5">
+                  <span className="text-xs text-muted-foreground tabular-nums">{d.count}</span>
+                  <div
+                    className="w-full max-w-12 rounded-t bg-primary/85 transition-all hover:bg-primary"
+                    style={{ height: `${(d.count / maxTrend) * 120 + 4}px` }}
+                  />
+                  <span className="text-xs text-muted-foreground tabular-nums">{d.label}</span>
+                </div>
+              ))}
+            </div>
           )}
         </Section>
 

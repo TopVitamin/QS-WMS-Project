@@ -1,5 +1,5 @@
 import { FILTER_ALL } from '@/lib/master-data'
-import type { InboundArrivalMethod, InboundOrder } from '@/types/inbound'
+import type { InboundOrder } from '@/types/inbound'
 
 export interface InboundListFilters {
   messageSource: string
@@ -93,4 +93,4 @@ export function matchInboundListFilters(
   return true
 }
 
-export const INBOUND_ARRIVAL_METHODS: InboundArrivalMethod[] = ['CONTAINER', 'LTL', 'EXPRESS', 'OTHER']
+export { INBOUND_ARRIVAL_METHODS } from '@/types/inbound'

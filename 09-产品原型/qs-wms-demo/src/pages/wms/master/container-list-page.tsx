@@ -1,3 +1,4 @@
+import { emptyFilters, match, type Filters } from '@/lib/container-list-match'
 import { Download, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,11 +15,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { containerStatusMeta, containerTypeMeta } from '@/config/status'
 import { containerContents, containerSummary } from '@/lib/container-derive'
-import { FILTER_ALL } from '@/lib/master-data'
 import { useDb, useLookups } from '@/mock/db'
 import { useCurrentWarehouse } from '@/stores/settings'
 import type { ContainerMaster, ContainerStatus, ContainerType } from '@/types/wms'
-import { ContainerFormDialog } from './container-dialogs'
+import { ContainerFormDialog, ContainerStatusDialog } from './container-dialogs'
 
 const TYPES: ContainerType[] = ['CARTON', 'PALLET', 'BAG', 'CAGE', 'PACKAGE']
 const STATUSES: ContainerStatus[] = [
@@ -32,42 +32,17 @@ const STATUSES: ContainerStatus[] = [
   'DISABLED',
 ]
 
-interface Filters {
-  containerNo: string
-  containerType: string
-  customerId: string
-  status: string
-  locationCode: string
-}
-
-const emptyFilters: Filters = {
-  containerNo: '',
-  containerType: FILTER_ALL,
-  customerId: FILTER_ALL,
-  status: FILTER_ALL,
-  locationCode: '',
-}
-
-const match = (c: ContainerMaster, f: Filters) => {
-  if (f.containerNo && !c.containerNo.toLowerCase().includes(f.containerNo.trim().toLowerCase())) return false
-  if (f.containerType !== FILTER_ALL && c.containerType !== f.containerType) return false
-  if (f.customerId !== FILTER_ALL && c.customerId !== f.customerId) return false
-  if (f.status !== FILTER_ALL && c.status !== f.status) return false
-  if (f.locationCode && !(c.currentLocationCode ?? '').toLowerCase().includes(f.locationCode.trim().toLowerCase())) return false
-  return true
-}
-
 export function ContainerListPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const warehouse = useCurrentWarehouse()
   const containers = useDb((s) => s.containers)
   const customers = useDb((s) => s.customerMasters)
-  const setStatus = useDb((s) => s.setContainerStatus)
   const db = useDb()
   const { customerCode, customerName } = useLookups()
   const [filters, setFilters] = useState<Filters>(emptyFilters)
   const [draft, setDraft] = useState<Filters>(emptyFilters)
+  const [statusContainer, setStatusContainer] = useState<ContainerMaster>()
   const [createOpen, setCreateOpen] = useState(false)
 
   const rows = useMemo(
@@ -85,7 +60,11 @@ export function ContainerListPage() {
         header: t('container.no'),
         meta: { pin: 'left', label: t('container.no') },
         cell: ({ getValue, row }) => (
-          <DocNo onClick={() => navigate(`/wms/master/containers/${row.original.containerNo}?wh=${row.original.warehouseCode}`)}>
+          <DocNo
+            onClick={() =>
+              navigate(`/wms/master/containers/${row.original.containerNo}?wh=${row.original.warehouseCode}`)
+            }
+          >
             {getValue()}
           </DocNo>
         ),
@@ -93,6 +72,10 @@ export function ContainerListPage() {
       col.accessor('containerType', {
         header: t('container.type'),
         cell: ({ getValue }) => <TagLabel meta={containerTypeMeta[getValue()]} />,
+      }),
+      col.accessor('source', {
+        header: t('container.source'),
+        cell: ({ getValue }) => t(`enum.containerSource.${getValue()}`),
       }),
       col.accessor('customerId', {
         header: t('common.customer'),
@@ -112,9 +95,7 @@ export function ContainerListPage() {
         cell: ({ row }) => {
           const summary = containerSummary(containerContents(row.original, db))
           return summary.qty > 0 ? (
-            <span>
-              {t('container.contentSummary', { skus: summary.skus, qty: summary.qty })}
-            </span>
+            <span>{t('container.contentSummary', { skus: summary.skus, qty: summary.qty })}</span>
           ) : (
             <Empty />
           )
@@ -143,16 +124,7 @@ export function ContainerListPage() {
                   key: 'toggle',
                   label: t(disabled ? 'container.enableAction' : 'container.disableAction'),
                   danger: !disabled,
-                  hidden: !disabled && !['IDLE', 'RECEIVING', 'RELEASED'].includes(c.status),
-                  onClick: () => {
-                    const result = setStatus({
-                      warehouseCode: c.warehouseCode,
-                      containerNo: c.containerNo,
-                      status: disabled ? 'IDLE' : 'DISABLED',
-                    })
-                    if (!result.ok) toast.error(t(result.errorKey, result.params))
-                    else toast.success(t(disabled ? 'container.enabled' : 'container.disabled', { no: c.containerNo }))
-                  },
+                  onClick: () => setStatusContainer(c),
                 },
               ]}
             />
@@ -160,7 +132,7 @@ export function ContainerListPage() {
         },
       }),
     ])
-  }, [customerCode, customerName, db, navigate, setStatus, t])
+  }, [customerCode, customerName, db, navigate, t])
 
   const apply = () => setFilters(draft)
   const reset = () => {
@@ -186,7 +158,24 @@ export function ContainerListPage() {
       }
     >
       <Panel className="p-4">
-        <FilterBar columns={6} onSearch={apply} onReset={reset}>
+        <FilterBar
+          columns={6}
+          onSearch={apply}
+          onReset={reset}
+          advanced={
+            <FilterItem label={t('container.source')}>
+              <OptionSelect
+                allOption
+                value={draft.source}
+                onValueChange={(v) => setDraft({ ...draft, source: v })}
+                options={['EXTERNAL_LABEL', 'INTERNAL', 'OUTBOUND_PACK'].map((value) => ({
+                  value,
+                  label: t(`enum.containerSource.${value}`),
+                }))}
+              />
+            </FilterItem>
+          }
+        >
           <FilterItem label={t('container.no')}>
             <Input
               value={draft.containerNo}
@@ -232,6 +221,9 @@ export function ContainerListPage() {
         <DataTable data={rows} columns={columns} getRowId={(c) => `${c.warehouseCode}:${c.containerNo}`} />
       </Panel>
 
+      {statusContainer && (
+        <ContainerStatusDialog container={statusContainer} onClose={() => setStatusContainer(undefined)} />
+      )}
       <ContainerFormDialog
         open={createOpen}
         onClose={() => setCreateOpen(false)}

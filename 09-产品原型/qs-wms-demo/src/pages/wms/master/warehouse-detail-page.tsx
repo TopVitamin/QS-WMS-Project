@@ -1,3 +1,4 @@
+import { isInboundArrivalMethod } from '@/types/inbound'
 import { useTranslation } from 'react-i18next'
 import { Navigate, useNavigate, useParams } from 'react-router'
 import { BizCode, Empty } from '@/components/biz/display'
@@ -63,7 +64,11 @@ export function WarehouseDetailPage() {
             {t(`masterWarehouse.unitSystemOption.${warehouse.unitSystem}`)}
           </DescriptionItem>
           <DescriptionItem label={t('masterWarehouse.defaultReceiptMethod')}>
-            {t(`enum.arrivalMethod.${warehouse.defaultReceiptMethod}`)}
+            {isInboundArrivalMethod(warehouse.defaultReceiptMethod) ? (
+              t(`enum.arrivalMethod.${warehouse.defaultReceiptMethod}`)
+            ) : (
+              <Empty />
+            )}
           </DescriptionItem>
           <DescriptionItem label={t('masterWarehouse.receivingStagingLocation')}>
             <BizCode>{warehouse.receivingStagingLocation}</BizCode>
@@ -80,7 +85,9 @@ export function WarehouseDetailPage() {
           <DescriptionItem label={t('masterWarehouse.state')}>{warehouse.state || <Empty />}</DescriptionItem>
           <DescriptionItem label={t('masterWarehouse.city')}>{warehouse.city}</DescriptionItem>
           <DescriptionItem label={t('masterWarehouse.district')}>{warehouse.district || <Empty />}</DescriptionItem>
-          <DescriptionItem label={t('masterWarehouse.address1')} className="col-span-full xl:col-span-2">{warehouse.address1}</DescriptionItem>
+          <DescriptionItem label={t('masterWarehouse.address1')} className="col-span-full xl:col-span-2">
+            {warehouse.address1}
+          </DescriptionItem>
           <DescriptionItem label={t('masterWarehouse.address2')} className="col-span-full xl:col-span-2">
             {warehouse.address2 || <Empty />}
           </DescriptionItem>
@@ -93,9 +100,15 @@ export function WarehouseDetailPage() {
 
       <Section title={t('masterWarehouse.sectionContact')}>
         <Descriptions columns={4}>
-          <DescriptionItem label={t('masterWarehouse.contactName')}>{warehouse.contactName || <Empty />}</DescriptionItem>
-          <DescriptionItem label={t('masterWarehouse.contactPhone')}>{warehouse.contactPhone || <Empty />}</DescriptionItem>
-          <DescriptionItem label={t('masterWarehouse.contactEmail')}>{warehouse.contactEmail || <Empty />}</DescriptionItem>
+          <DescriptionItem label={t('masterWarehouse.contactName')}>
+            {warehouse.contactName || <Empty />}
+          </DescriptionItem>
+          <DescriptionItem label={t('masterWarehouse.contactPhone')}>
+            {warehouse.contactPhone || <Empty />}
+          </DescriptionItem>
+          <DescriptionItem label={t('masterWarehouse.contactEmail')}>
+            {warehouse.contactEmail || <Empty />}
+          </DescriptionItem>
         </Descriptions>
       </Section>
 

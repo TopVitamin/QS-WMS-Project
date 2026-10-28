@@ -1,7 +1,7 @@
 export type CurrencyCode = 'USD' | 'EUR' | 'GBP' | 'JPY' | 'CNY' | 'HKD'
 export type UsageStatus = 'ENABLED' | 'DISABLED'
 /** 一期仓库默认收货方式（与入库单到货方式同枚举） */
-export type WarehouseReceiptMethod = 'CONTAINER' | 'LTL' | 'EXPRESS' | 'OTHER'
+export type WarehouseReceiptMethod = import('./inbound').InboundArrivalMethod
 
 /** 基础资料-仓库（与作业用 Warehouse 并存；一期四仓预置） */
 export interface WarehouseMaster {

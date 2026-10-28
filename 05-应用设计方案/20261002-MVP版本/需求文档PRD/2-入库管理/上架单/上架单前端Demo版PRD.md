@@ -70,7 +70,7 @@ PDA 的 `savePutawayLine` 按 `planLineNo` 定位、`removePutawayLine` 按实�
 
 无新增、导入、批量按钮。
 
-### FilterBar（`columns={6}`，5 常显 + 3 advanced）
+### FilterBar（`columns={6}`，5 常显 + 4 advanced）
 
 `draft` / `filters` 双 state；查询回第一页；重置清空两者。
 
@@ -81,6 +81,7 @@ PDA 的 `savePutawayLine` 按 `planLineNo` 定位、`removePutawayLine` 按实�
 | 容器号 | 常显 | `Input` | 包含；无容器单不命中 | `putaway.filters.containerNoPlaceholder` |
 | 货主 | 常显 | `OptionSelect`（含「全部」） | 精确 | `common.selectPlaceholder` |
 | 品质 | 常显 | `OptionSelect` 全部/良品/不良品 | 精确 | `common.selectPlaceholder` |
+| 来源收货记录号 | advanced | `Input` | 包含；匹配RC/RR收货记录号 | `common.inputPlaceholder` |
 | 来源业务 | advanced | `OptionSelect` 全部/入库/退货 | 精确 | `common.selectPlaceholder` |
 | 创建时间 | advanced | `DateRangePickerField` | 范围 | `putaway.filters.createdRangePlaceholder` |
 | 提交时间 | advanced | `DateRangePickerField` | 范围；未提交单不命中 | `putaway.filters.submittedRangePlaceholder` |
