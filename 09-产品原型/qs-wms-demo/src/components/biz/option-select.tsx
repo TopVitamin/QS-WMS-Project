@@ -42,7 +42,7 @@ export function OptionSelect<T extends string>({
 }) {
   const { t } = useTranslation()
   return (
-    <Select value={value || undefined} onValueChange={(next) => onValueChange(next as T)} disabled={disabled}>
+    <Select value={value ?? ''} onValueChange={(next) => onValueChange(next as T)} disabled={disabled}>
       <SelectTrigger
         id={id}
         aria-describedby={describedBy}

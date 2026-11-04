@@ -48,6 +48,7 @@ export function LocationEditPage() {
         bay: next.bay?.trim() || undefined,
         level: next.level?.trim() || undefined,
         productForms: next.productForms,
+        allowMixedLot: next.allowMixedLot,
         occupyingCustomerId: location?.occupyingCustomerId,
       }),
     backTo: () => locationDetailPath(warehouseCode, code ?? ''),

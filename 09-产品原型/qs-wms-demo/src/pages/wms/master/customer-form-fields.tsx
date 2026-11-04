@@ -5,12 +5,7 @@ import { Section } from '@/components/biz/page-container'
 import { WarehouseFullAddressPreview } from '@/components/biz/warehouse-full-address-preview'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import {
-  OWNER_TYPE_I18N,
-  PUTAWAY_RECOMMEND_I18N,
-  PUTAWAY_RECOMMEND_OPTIONS,
-  type CustomerMasterFormErrors,
-} from '@/lib/customer-master'
+import { OWNER_TYPE_I18N, type CustomerMasterFormErrors } from '@/lib/customer-master'
 import { formatDateTime } from '@/lib/format'
 import { EMPTY_TEXT } from '@/lib/typography'
 import { countryLabelKey, WAREHOUSE_COUNTRY_OPTIONS } from '@/lib/warehouse-master'
@@ -48,20 +43,6 @@ export function CustomerFormFields({ form, setForm, errors, fieldError }: Custom
           <FormField label={t('masterCustomer.ownerType')}>
             <Input value={t(OWNER_TYPE_I18N[form.ownerType])} readOnly />
           </FormField>
-          <FormField
-            label={t('masterCustomer.putawayRecommendTiming')}
-            required
-            error={fieldError('putawayRecommendTiming')}
-          >
-            <OptionSelect
-              value={form.putawayRecommendTiming}
-              onValueChange={(v) =>
-                setForm({ ...form, putawayRecommendTiming: v as CustomerMaster['putawayRecommendTiming'] })
-              }
-              invalid={!!errors.putawayRecommendTiming}
-              options={PUTAWAY_RECOMMEND_OPTIONS.map((opt) => ({ value: opt, label: t(PUTAWAY_RECOMMEND_I18N[opt]) }))}
-            />
-          </FormField>
           <FormField label={t('masterCustomer.remark')} span="full">
             <Textarea
               value={form.remark ?? ''}
@@ -94,10 +75,18 @@ export function CustomerFormFields({ form, setForm, errors, fieldError }: Custom
             />
           </FormField>
           <FormField label={t('masterCustomer.state')}>
-            <Input value={form.state ?? ''} placeholder={ph} onChange={(e) => setForm({ ...form, state: e.target.value })} />
+            <Input
+              value={form.state ?? ''}
+              placeholder={ph}
+              onChange={(e) => setForm({ ...form, state: e.target.value })}
+            />
           </FormField>
           <FormField label={t('masterCustomer.city')}>
-            <Input value={form.city ?? ''} placeholder={ph} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+            <Input
+              value={form.city ?? ''}
+              placeholder={ph}
+              onChange={(e) => setForm({ ...form, city: e.target.value })}
+            />
           </FormField>
           <FormField label={t('masterCustomer.district')}>
             <Input

@@ -101,7 +101,13 @@ export function WarehouseListPage() {
         meta: { label: t('masterWarehouse.fullAddress') },
         cell: ({ row }) => {
           const v = formatWarehouseFullAddress(row.original, t(countryLabelKey(row.original.countryCode)))
-          return v ? <span className="block max-w-60 truncate" title={v}>{v}</span> : <Empty />
+          return v ? (
+            <span className="block max-w-60 truncate" title={v}>
+              {v}
+            </span>
+          ) : (
+            <Empty />
+          )
         },
       }),
       col.accessor('updatedAt', {

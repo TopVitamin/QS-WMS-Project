@@ -34,11 +34,12 @@
 | `sourceNo` | `string` | 来源单号；替代仅入库可用的 `inboundNo`（`inboundNo` 可保留为兼容别名） |
 | `receiptNo` | `string` | 改为必填；入库来源为 RC 号 |
 | `stagingLocationCode` | `string` | 来源暂存库位，取自收货记录，生成后不变 |
-| `putawayRecommendTiming` | `PutawayRecommendTiming?` | 生成上架单时读取货主配置；`AFTER_RECEIVE`的推荐库位写入应上架行快照 |
 | `remark` | `string?` | PDA 可录 |
 | `PutawayPlanLine.receiptLineNo` | `number` | 对应收货明细行号 |
 | `PutawayPlanLine.productionDate` | `string?` | 启用效期时有值 |
-| `PutawayPlanLine.suggestedLocationCode` | `string?` | `AFTER_RECEIVE`在生成上架单时保存；后续打开作业或保存实际上架明细不重算 |
+| `PutawayPlanLine.suggestedLocationCode` | `string?` | 生成上架单时按「业务规则 → 上架规则」计算并保存推荐库位快照；仅作建议，不自动生成 `actualLines` 草稿，后续打开作业或保存实际上架明细也不重算 |
+| `PutawayPlanLine.matchedRuleCode` | `string?` | 生成推荐库位时命中的上架规则编码（如 `PR-USW-ANKR`、`PR-USW-DEFAULT`） |
+| `PutawayPlanLine.matchedRuleLineId` | `string?` | 生成推荐库位时命中的规则行ID（如 `R01`、`R02`） |
 | `PutawayActualLine.lineNo` | `number` | 本单内唯一 |
 | `PutawayActualLine.planLineNo` | `number` | 关联应上架行；同SKU不同批次靠它区分 |
 | `PutawayActualLine.serialNos` | `string[]?` | 可选的实际采集SN清单；未采集可空，不能据数量推断SN位置 |
@@ -147,7 +148,7 @@ PDA 的 `savePutawayLine` 按 `planLineNo` 定位、`removePutawayLine` 按实�
 
 | 页签 | 列 |
 | --- | --- |
-| 应上架明细 | 行号、收货明细行号、商品编码、商品条码、商品名称、批次号、生产日期、失效日期、应上架数量 |
+| 应上架明细 | 行号、收货明细行号、商品编码、商品条码、商品名称、批次号、生产日期、失效日期、应上架数量、推荐库位、命中规则（展示 `matchedRuleCode · matchedRuleLineId`，如 `PR-USW-ANKR · R01`） |
 | 实际上架明细 | 行号、应上架行号、商品编码、批次号（按应上架行带出）、目标库位、上架数量、序列号、商品名称；空表文案 `putaway.noActualLines` |
 | 操作日志 | 操作时间、操作、操作人、说明；取 `auditLogs` 中 `refType = 'PUTAWAY'` 且 `refNo` 为本单的记录（保存落位、撤销落位、提交上架），两端操作都在这里 |
 

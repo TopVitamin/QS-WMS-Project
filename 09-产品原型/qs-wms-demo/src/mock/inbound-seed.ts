@@ -847,7 +847,40 @@ export function createInboundDemoBundle(): InboundDemoBundle {
     { remark: '演示：大件、异形、带电商品的资料与收货' },
   )
 
-  const core = [o0001, o0002, o0003, o0004, o0005, o0006, o0007, o0008, o0009, o0010, o0011, oSelf, oSkuForms].map(
+  const oMultiBatch = order(
+    '9003',
+    'OMS-IN-MULTI-BATCH-001',
+    [
+      line({
+        lineNo: 1,
+        skuCode: 'LOT-DEMO-01',
+        plannedQty: 12,
+        receivedQty: 0,
+        rejectedQty: 0,
+        goodQty: 0,
+        defectQty: 0,
+        putawayQty: 0,
+      }),
+    ],
+    { arrivalMethod: 'LTL', containerNo: undefined, remark: '演示：同一容器同一商品两个批次，各录一行' },
+  )
+
+  const core = [
+    o0001,
+    o0002,
+    o0003,
+    o0004,
+    o0005,
+    o0006,
+    o0007,
+    o0008,
+    o0009,
+    o0010,
+    o0011,
+    oSelf,
+    oSkuForms,
+    oMultiBatch,
+  ].map(
     (o) => recomputeInboundOrder(o),
   )
   const filler = createFillerInboundsForOtherWarehouses()

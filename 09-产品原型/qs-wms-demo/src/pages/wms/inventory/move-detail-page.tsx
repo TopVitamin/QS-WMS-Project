@@ -5,9 +5,8 @@ import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
-import { DetailOverview, DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
+import { DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
 import { TagLabel } from '@/components/biz/status-badge'
-import { SummaryCard, SummaryMetrics } from '@/components/biz/summary-card'
 import { Button } from '@/components/ui/button'
 import { qualityMeta } from '@/config/status'
 import { moveSummary } from '@/lib/inventory-derive'
@@ -110,36 +109,29 @@ export function MoveDetailPage() {
         </Button>
       }
     >
-      <DetailOverview
-        aside={
-          <SummaryCard title={t('inventory.move.summary')} description={t('inventory.move.summaryHint')}>
-            <SummaryMetrics
-              items={[
-                { label: t('inventory.move.lineCount'), value: summary.lineCount },
-                { label: t('inventory.move.totalQty'), value: summary.totalQty, tone: 'green' },
-              ]}
-            />
-          </SummaryCard>
-        }
-      >
-        <Section title={t('inventory.basicInfo')}>
-          <Descriptions columns={3}>
-            <DescriptionItem label={t('inventory.warehouse')}>
-              <CodeName code={move.warehouseCode} name={warehouses.find((w) => w.code === move.warehouseCode)?.name} />
-            </DescriptionItem>
-            <DescriptionItem label={t('inventory.owner')}>
-              <CodeName code={customerCode(move.customerId)} name={customerName(move.customerId)} />
-            </DescriptionItem>
-            <DescriptionItem label={t('inventory.operator')}>{move.operator}</DescriptionItem>
-            <DescriptionItem label={t('inventory.move.submittedAt')}>
-              <DateTime value={move.submittedAt} />
-            </DescriptionItem>
-            <DescriptionItem label={t('inventory.logs.terminal')}>
-              {t(`inventory.terminal.${move.terminal}`)}
-            </DescriptionItem>
-          </Descriptions>
-        </Section>
-      </DetailOverview>
+      <Section title={t('inventory.basicInfo')}>
+        <Descriptions columns={4}>
+          <DescriptionItem label={t('inventory.warehouse')}>
+            <CodeName code={move.warehouseCode} name={warehouses.find((w) => w.code === move.warehouseCode)?.name} />
+          </DescriptionItem>
+          <DescriptionItem label={t('inventory.owner')}>
+            <CodeName code={customerCode(move.customerId)} name={customerName(move.customerId)} />
+          </DescriptionItem>
+          <DescriptionItem label={t('inventory.operator')}>{move.operator}</DescriptionItem>
+          <DescriptionItem label={t('inventory.move.submittedAt')}>
+            <DateTime value={move.submittedAt} />
+          </DescriptionItem>
+          <DescriptionItem label={t('inventory.logs.terminal')}>
+            {t(`inventory.terminal.${move.terminal}`)}
+          </DescriptionItem>
+          <DescriptionItem label={t('inventory.move.lineCount')}>
+            <Num value={summary.lineCount} />
+          </DescriptionItem>
+          <DescriptionItem label={t('inventory.move.totalQty')}>
+            <Num value={summary.totalQty} />
+          </DescriptionItem>
+        </Descriptions>
+      </Section>
       <DetailTabs
         param="tab"
         items={[

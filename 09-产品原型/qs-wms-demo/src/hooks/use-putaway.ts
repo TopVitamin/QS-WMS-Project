@@ -15,19 +15,24 @@ export function usePutaway(warehouseCode: string) {
   const locationMasters = useDb((s) => s.locationMasters)
   const inventory = useDb((s) => s.inventory)
   const skuMasters = useDb((s) => s.skuMasters)
+  const zoneMasters = useDb((s) => s.zoneMasters)
+  const inventoryCounts = useDb((s) => s.inventoryCounts)
 
   const pendingOrders = useMemo(
     () => listPendingPutawayOrders(warehouseCode, { putawayOrders }),
     [putawayOrders, warehouseCode],
   )
-  const warehouseLocations = useMemo(() => listLocationsByWarehouse(warehouseCode, { locations }), [locations, warehouseCode])
+  const warehouseLocations = useMemo(
+    () => listLocationsByWarehouse(warehouseCode, { locations }),
+    [locations, warehouseCode],
+  )
 
   return {
     putawayOrders,
     pendingOrders,
     locations: warehouseLocations,
     /** 货位校验与推荐所需的全量上下文 */
-    locationContext: { locations, inventory, putawayOrders, locationMasters, skuMasters },
+    locationContext: { locations, inventory, putawayOrders, locationMasters, skuMasters, zoneMasters, inventoryCounts },
     savePutawayLine,
     removePutawayLine,
     submitPutawayOrder,

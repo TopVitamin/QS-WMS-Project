@@ -32,6 +32,8 @@ import type {
   ReceiptContainerInput,
   UnclaimedRecord,
 } from '@/types/inbound'
+import type { PutawayRule, PutawayRuleInput } from '@/types/putaway-rule'
+import { validatePutawayRule } from '@/lib/putaway-rule-engine'
 import { applyContainerReceipt, applyReceipt } from './inbound-receive-actions'
 import {
   applyConfirmPutawayEntry,
@@ -54,6 +56,7 @@ import { migrateInventoryProductionDates } from './production-date-migration'
 import {
   bindContainerAction,
   createContainerAction,
+  releaseEmptyContainerAction,
   setContainerStatusAction,
   updateContainerAction,
   type CreateContainerInput,
@@ -140,8 +143,12 @@ interface DbActions {
     customerId: string
     containerNo: string
     operator: string
+    /** 同一容器分批收不同批次时传入 */
+    inboundNo?: string
     terminal?: 'WEB' | 'PDA'
   }) => ActionResult
+  /** 放弃未提交的收货容器，回到空闲 */
+  releaseEmptyContainer: (input: { warehouseCode: string; containerNo: string; inboundNo?: string }) => ActionResult
   /** 容器档案维护 */
   createContainer: (input: CreateContainerInput) => ActionResult
   updateContainer: (input: {
@@ -308,12 +315,46 @@ interface DbActions {
     patch: Omit<ChannelMaster, 'code' | 'createdAt' | 'createdBy' | 'updatedAt' | 'updatedBy'>,
   ) => ActionResult
   setChannelMasterStatus: (code: string, status: UsageStatus) => ActionResult
+  createPutawayRule: (input: PutawayRuleInput) => ActionResult & { code?: string }
+  updatePutawayRule: (code: string, input: PutawayRuleInput) => ActionResult
+  setPutawayRuleStatus: (code: string, status: UsageStatus) => ActionResult
 }
 
 export type DbState = SeedData & DbActions
 
 const nowIso = () => new Date().toISOString()
 const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+
+function normalizePutawayRule(input: PutawayRuleInput): PutawayRuleInput {
+  return {
+    ...input,
+    code: input.code.trim().toUpperCase(),
+    name: input.name.trim(),
+    customerIds: [...new Set(input.customerIds)],
+    description: input.description?.trim() || undefined,
+    lines: [...input.lines]
+      .sort((a, b) => a.priority - b.priority || a.lineId.localeCompare(b.lineId))
+      .map((line) => ({
+        ...line,
+        lineId: line.lineId.trim().toUpperCase(),
+        targetZoneCode: line.targetZoneCode?.trim() || undefined,
+        fixedLocationCode: line.fixedLocationCode?.trim() || undefined,
+        remark: line.remark?.trim() || undefined,
+      })),
+  }
+}
+
+function putawayRuleError(
+  errors: ReturnType<typeof validatePutawayRule>,
+): { ok: false; errorKey: string; params?: Record<string, string | number> } | undefined {
+  const first = errors[0]
+  if (!first) return undefined
+  return {
+    ok: false,
+    errorKey: first.key,
+    params: { ...(first.params ?? {}), ...(first.lineId ? { lineId: first.lineId } : {}) },
+  }
+}
 
 function nextInboundNo(inbounds: InboundOrder[]): string {
   return nextDocNo(
@@ -812,10 +853,25 @@ export const useDb = create<DbState>()(
             return { ok: true }
           },
 
-          bindContainer: ({ warehouseCode, customerId, containerNo, operator }) => {
-            const result = bindContainerAction(get(), { warehouseCode, customerId, containerNo, operator }, operator)
+          bindContainer: ({ warehouseCode, customerId, containerNo, operator, inboundNo }) => {
+            const result = bindContainerAction(
+              get(),
+              { warehouseCode, customerId, containerNo, operator, inboundNo },
+              operator,
+            )
             if (!result.ok) return result
             set({ ...result.patch })
+            return { ok: true }
+          },
+
+          releaseEmptyContainer: ({ warehouseCode, containerNo, inboundNo }) => {
+            const result = releaseEmptyContainerAction(
+              get(),
+              { warehouseCode, containerNo, inboundNo },
+              currentOperator(),
+            )
+            if (!result.ok) return result
+            if (result.patch) set({ ...result.patch })
             return { ok: true }
           },
 
@@ -1119,6 +1175,8 @@ export const useDb = create<DbState>()(
           submitPutawayOrder: ({ putawayNo, operator }) => {
             const result = applySubmitPutawayOrder(get(), { putawayNo, operator })
             if (!result.ok) return result
+            /** 已完成单的重复提交没有 patch，不重复写操作日志和回传结果 */
+            if (!result.patch) return { ok: true }
             set({
               ...result.patch,
               auditLogs: appendAudit({
@@ -1137,6 +1195,7 @@ export const useDb = create<DbState>()(
           confirmPutawayEntry: ({ putawayNo, placements, operator }) => {
             const result = applyConfirmPutawayEntry(get(), { putawayNo, placements, operator })
             if (!result.ok) return result
+            if (!result.patch) return { ok: true }
             /** 日志与分开操作时一致：每条落位一条保存，最后一条提交（新的在前） */
             const saves = placements.map((p) =>
               auditLog({
@@ -1191,6 +1250,80 @@ export const useDb = create<DbState>()(
             })
             return { ok: true, record: result.record }
           },
+
+          createPutawayRule: (input) => {
+            const state = get()
+            const normalized = normalizePutawayRule(input)
+            const now = nowIso()
+            const operator = currentOperator()
+            const rule: PutawayRule = {
+              ...normalized,
+              status: 'ENABLED',
+              createdAt: now,
+              createdBy: operator,
+              updatedAt: now,
+              updatedBy: operator,
+            }
+            const failed = putawayRuleError(
+              validatePutawayRule(rule, state.putawayRules, {
+                customerName: (id) => state.customerMasters.find((c) => c.id === id)?.name ?? id,
+                warehouseName: (code) => state.warehouseMasters.find((w) => w.code === code)?.name ?? code,
+              }),
+            )
+            if (failed) return failed
+            set({ putawayRules: [rule, ...state.putawayRules] })
+            return { ok: true, code: rule.code }
+          },
+
+          updatePutawayRule: (code, input) => {
+            const state = get()
+            const current = state.putawayRules.find((rule) => rule.code === code)
+            if (!current) return { ok: false, errorKey: 'putawayRule.errors.notFound' }
+            const normalized = normalizePutawayRule(input)
+            const rule: PutawayRule = {
+              ...current,
+              ...normalized,
+              code: current.code,
+              warehouseCode: current.warehouseCode,
+              updatedAt: nowIso(),
+              updatedBy: currentOperator(),
+            }
+            const failed = putawayRuleError(
+              validatePutawayRule(rule, state.putawayRules, {
+                excludeCode: current.code,
+                customerName: (id) => state.customerMasters.find((c) => c.id === id)?.name ?? id,
+                warehouseName: (code) => state.warehouseMasters.find((w) => w.code === code)?.name ?? code,
+              }),
+            )
+            if (failed) return failed
+            set({ putawayRules: state.putawayRules.map((candidate) => (candidate.code === code ? rule : candidate)) })
+            return { ok: true }
+          },
+
+          setPutawayRuleStatus: (code, status): ActionResult => {
+            const state = get()
+            const current = state.putawayRules.find((rule) => rule.code === code)
+            if (!current) return { ok: false, errorKey: 'putawayRule.errors.notFound' }
+            if (current.status === status) return { ok: true }
+            if (status === 'ENABLED') {
+              const failed = putawayRuleError(
+                validatePutawayRule({ ...current, status }, state.putawayRules, {
+                  excludeCode: current.code,
+                  customerName: (id) => state.customerMasters.find((c) => c.id === id)?.name ?? id,
+                  warehouseName: (code) => state.warehouseMasters.find((w) => w.code === code)?.name ?? code,
+                }),
+              )
+              if (failed) return failed
+            }
+            set({
+              putawayRules: state.putawayRules.map((candidate) =>
+                candidate.code === code
+                  ? { ...candidate, status, updatedAt: nowIso(), updatedBy: currentOperator() }
+                  : candidate,
+              ),
+            })
+            return { ok: true }
+          },
         },
         get,
         set,
@@ -1199,8 +1332,8 @@ export const useDb = create<DbState>()(
     {
       name: 'qs-wms-demo-db',
       // 修改 seed.ts 或数据结构后把版本号 +1，并按本次变更决定迁移旧数据或重建种子。
-      /** 36：按品质库存与仓库级SN台账；37：容器库存维度；38：库存明细生产日期按唯一原始证据回填。 */
-      version: 38,
+      /** 36：按品质库存与仓库级SN台账；37：容器库存维度；38：库存明细生产日期按唯一原始证据回填；39：上架规则接管推荐库位；40：移除候选库位限制条件，改为系统硬约束；41：方式4改为最近一次上架库位，库区增加混放/电池策略。 */
+      version: 41,
       migrate: (_persisted: unknown, fromVersion: number) => {
         if (fromVersion < 36) {
           if (typeof localStorage !== 'undefined' && !localStorage.getItem('qs-wms-demo-db-before-inventory-v36')) {
@@ -1214,6 +1347,10 @@ export const useDb = create<DbState>()(
         let persisted = _persisted
         if (fromVersion < 37) persisted = migrateContainerReferences(persisted)
         if (fromVersion < 38) persisted = migrateInventoryProductionDates(persisted)
+        // 39：推荐口径从货主配置改为上架规则，旧单的推荐快照需要按新规则重算
+        // 40：规则行移除候选库位限制条件，需要按新种子重建
+        // 41：方式4改最近一次上架库位，库区增加混放/电池策略
+        if (fromVersion < 41) return createSeedData() as unknown as typeof _persisted
         return persisted as typeof _persisted
       },
       partialize: (s) => ({
@@ -1233,6 +1370,7 @@ export const useDb = create<DbState>()(
         warehouseMasters: s.warehouseMasters,
         zoneMasters: s.zoneMasters,
         locationMasters: s.locationMasters,
+        putawayRules: s.putawayRules,
         carrierMasters: s.carrierMasters,
         channelMasters: s.channelMasters,
         customerMasters: s.customerMasters,

@@ -103,7 +103,6 @@ PageContainer(title=t('menu.customers'), actions=仅导出)
 | 货主编码、货主类型 | 只读 | R01、R04 |
 | 货主名称 | `Input` | 必填；trim |
 | 货主备注 | `Textarea` | 选填 |
-| 上架库位推荐时机 | `Select` 三选一 | 必填；R08 |
 | 上游货主标识、最近资料同步时间 | 只读 | F04 |
 | 国家/地区～联系人邮箱 | 与详细稿一致 | 邮箱格式；地址完整展示只读块（可参考 `WarehouseFullAddressPreview` 对齐行高） |
 
@@ -118,12 +117,12 @@ PageContainer(title=t('menu.customers'), actions=仅导出)
 | 启停成功 | `statusChangeSuccess` |
 | 导出 | 演示环境未接真实导出 |
 
-| 货主编码 | 名称 | 类型 | 状态 | 上游标识 | 推荐时机 | 用途 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `OWNER-SELF` | QS 自营 | 自营 | 启用 | `MOCK-SELF-001` | 收货确认后推荐 | 只读身份 |
-| `OWNER-B` | 演示外部货主 B | 外部 | 启用 | `MOCK-OWNER-B` | 上架扫描时再推荐 | 编辑走查 |
-| `OWNER-IDLE` | 无占用外部货主 | 外部 | 启用 | `MOCK-OWNER-IDLE` | 不系统推荐 | 停用成功 |
-| `OWNER-BUSY` | 有库存占用 | 外部 | 启用 | `MOCK-OWNER-BUSY` | 上架扫描时再推荐 | 停用 R06 失败 |
+| 货主编码 | 名称 | 类型 | 状态 | 上游标识 | 用途 |
+| --- | --- | --- | --- | --- | --- |
+| `OWNER-SELF` | QS 自营 | 自营 | 启用 | `MOCK-SELF-001` | 只读身份 |
+| `OWNER-B` | 演示外部货主 B | 外部 | 启用 | `MOCK-OWNER-B` | 编辑走查 |
+| `OWNER-IDLE` | 无占用外部货主 | 外部 | 启用 | `MOCK-OWNER-IDLE` | 停用成功 |
+| `OWNER-BUSY` | 有库存占用 | 外部 | 启用 | `MOCK-OWNER-BUSY` | 停用 R06 失败 |
 
 种子：`mock/customer-masters.ts`；写库 `mock/db.ts` → `updateCustomerMaster` / `setCustomerMasterStatus`；改种子 `persist version +1`。
 

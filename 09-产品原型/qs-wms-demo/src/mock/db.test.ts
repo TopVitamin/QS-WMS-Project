@@ -129,7 +129,11 @@ describe('useDb actions', () => {
         operator: 'test',
         containers: [{ containerNo: 'box-a', lines: [{ skuCode, goodQty: 5, defectQty: 0 }] }],
       })
-      expect(again).toEqual({ ok: false, errorKey: 'inbound.receive.containerAlreadyUsedNo' })
+      expect(again).toEqual({
+        ok: false,
+        errorKey: 'inbound.receive.containerBatchReceived',
+        params: { no: 'box-a', sku: skuCode, batch: '-' },
+      })
     })
 
     it('rejects duplicate containers and empty submissions', () => {
@@ -238,10 +242,7 @@ describe('useDb actions', () => {
       expect(onHandAt(order.warehouseCode, target, skuCode, 'GOOD')).toBe(targetBefore + 10)
       expect(getInbound(order.inboundNo)!.items[0].putawayQty).toBe(10)
 
-      expect(useDb.getState().submitPutawayOrder({ putawayNo: po.putawayNo, operator: 'test' })).toEqual({
-        ok: false,
-        errorKey: 'pdaPutaway.error.orderSubmitted',
-      })
+      expect(useDb.getState().submitPutawayOrder({ putawayNo: po.putawayNo, operator: 'test' })).toEqual({ ok: true })
     })
 
     it('an inbound with defective goods reaches COMPLETED once both putaway orders are submitted (P0)', () => {
@@ -435,7 +436,7 @@ describe('上架单按应上架行落位（上架单主PRD 第三节）', () => 
     expect(
       useDb.getState().savePutawayLine({
         putawayNo: po.putawayNo,
-        locationCode: 'B-01-01',
+        locationCode: 'B-01-03',
         planLineNo: second.lineNo,
         qty: 10,
         operator: 'test',
@@ -452,7 +453,7 @@ describe('上架单按应上架行落位（上架单主PRD 第三节）', () => 
     expect(
       useDb.getState().savePutawayLine({
         putawayNo: po.putawayNo,
-        locationCode: 'B-01-01',
+        locationCode: 'B-01-03',
         planLineNo: first.lineNo,
         qty: 20,
         operator: 'test',
@@ -517,7 +518,7 @@ describe('上架单按应上架行落位（上架单主PRD 第三节）', () => 
         },
       ],
     }))
-    const target = suggestPutawayLocation(po, 'SN-DEMO-01', useDb.getState())!
+    const target = 'B-01-03'
     const save = (sn: string) =>
       useDb.getState().savePutawayLine({
         putawayNo: po.putawayNo,

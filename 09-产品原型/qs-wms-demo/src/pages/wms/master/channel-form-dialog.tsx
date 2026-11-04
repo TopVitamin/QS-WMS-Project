@@ -6,13 +6,7 @@ import { DateTime } from '@/components/biz/display'
 import { FormField, FormGrid } from '@/components/biz/form-field'
 import { OptionSelect } from '@/components/biz/option-select'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/biz/status-badge'
 import { Textarea } from '@/components/ui/textarea'
@@ -59,14 +53,9 @@ export function ChannelFormDialog({
     [channelCode, channelMasters],
   )
 
-  const carrierLocked = Boolean(
-    existing && mode === 'edit' && channelHasOpenReferences(existing.code, outboundOrders),
-  )
+  const carrierLocked = Boolean(existing && mode === 'edit' && channelHasOpenReferences(existing.code, outboundOrders))
 
-  const enabledCarriers = useMemo(
-    () => carrierMasters.filter((c) => c.status === 'ENABLED'),
-    [carrierMasters],
-  )
+  const enabledCarriers = useMemo(() => carrierMasters.filter((c) => c.status === 'ENABLED'), [carrierMasters])
 
   const [form, setForm] = useState(() => createEmptyChannelForm(defaultCarrierCode))
   const [errors, setErrors] = useState<ChannelMasterFormErrors>({})
@@ -74,10 +63,7 @@ export function ChannelFormDialog({
 
   useEffect(() => {
     if (!open) return
-    const next =
-      mode !== 'create' && existing
-        ? { ...existing }
-        : createEmptyChannelForm(defaultCarrierCode ?? '')
+    const next = mode !== 'create' && existing ? { ...existing } : createEmptyChannelForm(defaultCarrierCode ?? '')
     setForm(next)
     setBaseline(JSON.stringify(next))
     setErrors({})
@@ -132,7 +118,11 @@ export function ChannelFormDialog({
   }
 
   const titleKey =
-    mode === 'create' ? 'masterChannel.createTitle' : mode === 'edit' ? 'masterChannel.editTitle' : 'masterChannel.viewTitle'
+    mode === 'create'
+      ? 'masterChannel.createTitle'
+      : mode === 'edit'
+        ? 'masterChannel.editTitle'
+        : 'masterChannel.viewTitle'
   const ph = t('common.inputPlaceholder')
 
   return (
@@ -144,7 +134,12 @@ export function ChannelFormDialog({
 
         <div className="space-y-4">
           <FormGrid columns={2}>
-            <FormField label={t('masterChannel.carrierCode')} required span="full" error={fieldError(errors, 'carrierCode')}>
+            <FormField
+              label={t('masterChannel.carrierCode')}
+              required
+              span="full"
+              error={fieldError(errors, 'carrierCode')}
+            >
               <OptionSelect
                 value={form.carrierCode}
                 disabled={readOnly || carrierLocked || mode === 'edit'}
@@ -242,11 +237,17 @@ export function ChannelFormDialog({
 
         <DialogFooter>
           {readOnly ? (
-            <Button type="button" onClick={() => onOpenChange(false)}>{t('masterChannel.close')}</Button>
+            <Button type="button" onClick={() => onOpenChange(false)}>
+              {t('masterChannel.close')}
+            </Button>
           ) : (
             <>
-              <Button type="button" variant="outline" onClick={() => requestClose()}>{t('common.cancel')}</Button>
-              <Button type="button" onClick={onSave}>{t('common.save')}</Button>
+              <Button type="button" variant="outline" onClick={() => requestClose()}>
+                {t('common.cancel')}
+              </Button>
+              <Button type="button" onClick={onSave}>
+                {t('common.save')}
+              </Button>
             </>
           )}
         </DialogFooter>

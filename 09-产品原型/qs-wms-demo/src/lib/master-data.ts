@@ -34,6 +34,8 @@ export type MasterDataI18nScope =
   | 'masterSku'
   | 'masterCarrier'
   | 'masterChannel'
+  | 'container'
+  | 'putawayRule'
 
 export function skuMasterRowId(ownerCode: string, code: string): string {
   return `${ownerCode}::${code}`

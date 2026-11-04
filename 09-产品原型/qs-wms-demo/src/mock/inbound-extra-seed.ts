@@ -4,6 +4,7 @@ import type { NewSkuRecord, UnclaimedRecord } from '@/types/inbound'
  * 新品维护固定种子（新品维护 Demo PRD 第九节）：
  * ANKR 的 CABLE-01 已维护（种子入库单里可收）；HOMY 的 CABLE-01、HOMY-003 也已维护，用于多货主同编码。
  * SN-DEMO-01 未维护，作为新品阻断与「去量方」演示。
+ * LOT-DEMO-01（批次＋效期）已维护，供同容器多批次收货演示。
  */
 export function createNewSkuSeed(): NewSkuRecord[] {
   return [
@@ -51,6 +52,20 @@ export function createNewSkuSeed(): NewSkuRecord[] {
       maintainedBy: 'web.user',
       maintainedAt: '2026-10-05T10:20:00.000Z',
       requestId: 'seed-ns-0003',
+    },
+    {
+      recordNo: 'NS-20261006-0002',
+      customerId: 'C10028',
+      skuCode: 'LOT-DEMO-01',
+      warehouseCode: 'US-LA-01',
+      lengthCm: 15,
+      widthCm: 8,
+      heightCm: 2,
+      grossWeightKg: 0.08,
+      photos: [],
+      maintainedBy: 'web.user',
+      maintainedAt: '2026-10-06T09:00:00.000Z',
+      requestId: 'seed-ns-0004',
     },
   ]
 }

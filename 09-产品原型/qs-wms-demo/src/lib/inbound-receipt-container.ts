@@ -1,7 +1,8 @@
 import type { ReceiptRecord } from '@/types/inbound'
 
 /**
- * 本入库单下该作业容器是否已提交过收货（已提交则不可再用于本单，主 PRD R16）。
+ * 本入库单下该作业容器是否已有收货记录，供历史展示和兼容判断使用。
+ * 是否允许同一容器继续收新批次由收货动作按「容器＋SKU＋批次」校验（主 PRD R16）。
  * 一次提交可含多个容器，容器号以明细行为准；单头容器号兼容旧数据。
  */
 export function isWorkContainerUsedOnInbound(

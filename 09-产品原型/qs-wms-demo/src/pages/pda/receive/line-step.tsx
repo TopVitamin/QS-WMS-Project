@@ -11,8 +11,11 @@ import { usePdaScanListener } from '@/hooks/use-pda-scan-listener'
 import {
   applyReceiveDraftChange,
   defaultReceiveDraft,
+  duplicateBatchRow,
   emptyReceiveDraft,
+  isBatchTracked,
   parseSerialNos,
+  stripRejectOnlyTrace,
   REJECT_REASONS,
   validateInboundReceiveDraft,
   type InboundReceiveDraft,
@@ -20,7 +23,7 @@ import {
   type RejectReason,
 } from '@/lib/inbound-receive'
 import type { InboundOrderLine } from '@/types/wms'
-import type { ReceiveSessionBox } from '@/stores/pda-receive-session'
+import { nextBatchRowId, type ReceiveSessionBox } from '@/stores/pda-receive-session'
 import { ReceiveContext } from './receive-shared'
 import type { ReceiveFlow } from './use-receive-flow'
 
@@ -32,6 +35,9 @@ export function ReceiveLineStep({ flow }: { flow: ReceiveFlow }) {
   const entry = nav.param('entry') === 'scan' ? 'scan' : 'pick'
   const box = session.boxes.find((b) => b.key === boxKey)
   const item = order?.items.find((i) => i.skuCode === skuCode)
+  // 普通商品一个容器只有一行（键就是 SKU）；批次商品没带行键就是新增一批
+  const tracked = isBatchTracked(skuCode ? flow.master(skuCode) : undefined)
+  const rowId = nav.param('row') ?? (tracked ? undefined : skuCode)
 
   useEffect(() => {
     if (!order || !orderReceivable) nav.replace('order')
@@ -41,7 +47,16 @@ export function ReceiveLineStep({ flow }: { flow: ReceiveFlow }) {
   }, [order?.inboundNo, orderReceivable, box?.key, item?.skuCode])
 
   if (!order || !box || !item) return null
-  return <LineEditor key={`${box.key}|${item.skuCode}|${entry}`} flow={flow} box={box} item={item} entry={entry} />
+  return (
+    <LineEditor
+      key={`${box.key}|${item.skuCode}|${rowId ?? 'new'}|${entry}`}
+      flow={flow}
+      box={box}
+      item={item}
+      entry={entry}
+      rowId={rowId}
+    />
+  )
 }
 
 function initialDraft(saved: InboundReceiveDraft | undefined, entry: 'scan' | 'pick', limit: number) {
@@ -56,16 +71,23 @@ function LineEditor({
   box,
   item,
   entry,
+  rowId,
 }: {
   flow: ReceiveFlow
   box: ReceiveSessionBox
   item: InboundOrderLine
   entry: 'scan' | 'pick'
+  /** 为空表示新增一条批次行 */
+  rowId?: string
 }) {
   const { t, nav, session } = flow
-  const limit = flow.thisRemain(item.skuCode, box.key)
+  const limit = flow.rowLimit(item.skuCode, box, rowId)
   const master = flow.master(item.skuCode)
-  const saved = box.lines.find((l) => l.skuCode === item.skuCode)
+  const tracked = isBatchTracked(master)
+  const saved = rowId ? box.lines.find((l) => l.rowId === rowId) : undefined
+  const skuRows = box.lines.filter((l) => l.skuCode === item.skuCode)
+  /** 第几批：已有行按本容器内顺序，新增行排在最后 */
+  const rowNo = saved ? skuRows.indexOf(saved) + 1 : skuRows.length + 1
   const [init] = useState(() => initialDraft(saved, entry, limit))
   const [draft, setDraft] = useState<InboundReceiveDraft>(init.draft)
   const reasonsRef = useRef<HTMLDivElement>(null)
@@ -109,19 +131,22 @@ function LineEditor({
   const blocker =
     total <= 0 ? t('pdaReceive.needQty') : hasReject && !draft.rejectReason ? t('pdaReceive.needReason') : undefined
 
+  /** 只拒收的行不进库存，不要求批次与效期 */
+  const rejectOnly = draft.goodQty + draft.defectQty === 0
+
   const save = () => {
-    const dates = master?.expiryEnabled ? completeExpiryDatePair(draft, master.shelfLifeDays) : undefined
-    const savedDraft = master?.expiryEnabled && dates ? { ...draft, ...dates } : draft
+    const dates = master?.expiryEnabled && !rejectOnly ? completeExpiryDatePair(draft, master.shelfLifeDays) : undefined
+    const savedDraft = stripRejectOnlyTrace(master?.expiryEnabled && dates ? { ...draft, ...dates } : draft)
     const err = validateInboundReceiveDraft({ ...draft, receivedQty: draft.goodQty + draft.defectQty }, limit)
     if (err) {
       flow.failScan(t(err))
       return
     }
-    if (master?.batchEnabled && !draft.batchNo?.trim()) {
+    if (!rejectOnly && master?.batchEnabled && !draft.batchNo?.trim()) {
       flow.failScan(t('inbound.receive.batchRequired'))
       return
     }
-    if (master?.expiryEnabled && !dates) {
+    if (!rejectOnly && master?.expiryEnabled && !dates) {
       flow.failScan(t('inbound.receive.expiryDateOrProductionRequired'))
       return
     }
@@ -140,7 +165,17 @@ function LineEditor({
         return
       }
     }
-    session.upsertLine(box.key, { ...savedDraft, receivedQty: savedDraft.goodQty + savedDraft.defectQty, skuCode: item.skuCode })
+    const others = box.lines.filter((l) => l.skuCode === item.skuCode && l.rowId !== rowId)
+    if (tracked && duplicateBatchRow([...others, savedDraft], master) >= 0) {
+      flow.failScan(t('inbound.receive.batchRowDuplicate'))
+      return
+    }
+    session.upsertLine(box.key, {
+      ...savedDraft,
+      receivedQty: savedDraft.goodQty + savedDraft.defectQty,
+      skuCode: item.skuCode,
+      rowId: rowId ?? nextBatchRowId(box.lines, item.skuCode),
+    })
     beep(true)
     nav.returnTo('box', { box: box.key })
   }
@@ -152,7 +187,7 @@ function LineEditor({
       variant: 'destructive',
     })
     if (!ok) return
-    session.removeLine(box.key, item.skuCode)
+    session.removeLine(box.key, saved!.rowId)
     nav.returnTo('box', { box: box.key })
   }
 
@@ -171,6 +206,7 @@ function LineEditor({
             )}
           </div>
           <div className="line-clamp-2 text-base">{flow.sku(item.skuCode)?.name}</div>
+          {tracked && <div className="mt-1 text-base font-semibold">{t('pdaReceive.batchRow', { n: rowNo })}</div>}
           <div className="mt-1 text-sm text-muted-foreground">
             {t('pdaReceive.planned', { planned: item.plannedQty, received: item.receivedQty })}{' '}
             <b className="text-base text-primary tabular-nums">{limit}</b>
@@ -204,6 +240,9 @@ function LineEditor({
 
         {(master?.batchEnabled || master?.expiryEnabled || master?.snEnabled) && (
           <PdaCard className="flex flex-col gap-3">
+            {rejectOnly && draft.rejectedQty > 0 && (master?.batchEnabled || master?.expiryEnabled) && (
+              <p className="text-sm text-muted-foreground">{t('inbound.receive.rejectOnlyTraceHint')}</p>
+            )}
             {master?.batchEnabled && (
               <label className="flex flex-col gap-1">
                 <span className="text-sm text-muted-foreground">{t('inbound.batchNo')}</span>
@@ -211,7 +250,7 @@ function LineEditor({
                   className="h-12 text-base"
                   value={draft.batchNo ?? ''}
                   placeholder={t('common.inputPlaceholder')}
-                  required
+                  required={!rejectOnly}
                   onChange={(e) => setDraft({ ...draft, batchNo: e.target.value })}
                 />
               </label>
@@ -224,7 +263,7 @@ function LineEditor({
                     className="h-12 text-base"
                     type="date"
                     value={draft.productionDate ?? ''}
-                    required
+                    required={!rejectOnly}
                     onChange={(e) =>
                       setDraft({ ...draft, ...updateExpiryDatePair(draft, 'productionDate', e.target.value, master.shelfLifeDays) })
                     }
@@ -236,7 +275,7 @@ function LineEditor({
                     className="h-12 text-base"
                     type="date"
                     value={draft.expiryDate ?? ''}
-                    required
+                    required={!rejectOnly}
                     onChange={(e) =>
                       setDraft({ ...draft, ...updateExpiryDatePair(draft, 'expiryDate', e.target.value, master.shelfLifeDays) })
                     }

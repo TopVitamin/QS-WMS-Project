@@ -225,8 +225,18 @@ function StopWorkspace({ flow, order, stops }: { flow: PutawayFlow; order: Putaw
     // 库位：到推荐的那一站，或改放到另一个合法库位
     const location = findLocation(flow.locations, s.order.warehouseCode, code)
     if (location) {
-      const err = validatePutawayLocation(s.order, location.code, flow.liveLocationContext())
-      if (err) return fail(t('pdaPutaway.errLocation', { location: location.code, reason: t(err) }))
+      const pendingLine = s.pending ? s.order.planLines.find((line) => line.lineNo === s.pending?.lineNo) : undefined
+      /** 已选商品只看当前行；尚未选商品时，到站要对本站所有未落位行都合法 */
+      const linesToValidate = pendingLine ? [pendingLine] : here.lines
+      const invalid = linesToValidate
+        .map((line) => ({
+          line,
+          error: validatePutawayLocation(s.order, location.code, flow.liveLocationContext(), line),
+        }))
+        .find((check) => check.error)
+      if (invalid?.error) {
+        return fail(t('pdaPutaway.errLocation', { location: location.code, reason: t(invalid.error) }))
+      }
       if (s.pending && location.code !== s.target) return fail(pendingError(s))
       choose(undefined)
       const stop = s.stops.find((x) => x.location === location.code)

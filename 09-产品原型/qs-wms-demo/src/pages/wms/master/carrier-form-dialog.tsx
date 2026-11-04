@@ -3,22 +3,12 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { FormField, FormGrid } from '@/components/biz/form-field'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useConfirm } from '@/hooks/use-confirm'
 import { useMasterFormFieldError } from '@/hooks/use-master-form-field-error'
-import {
-  createEmptyCarrierForm,
-  validateCarrierMasterForm,
-  type CarrierMasterFormErrors,
-} from '@/lib/carrier-master'
+import { createEmptyCarrierForm, validateCarrierMasterForm, type CarrierMasterFormErrors } from '@/lib/carrier-master'
 import { useDb } from '@/mock/db'
 
 type CarrierFormDialogProps = {
@@ -190,8 +180,12 @@ export function CarrierFormDialog({ open, onOpenChange, mode, carrierCode, onSav
         </div>
 
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => requestClose()}>{t('common.cancel')}</Button>
-          <Button type="button" onClick={onSave}>{t('common.save')}</Button>
+          <Button type="button" variant="outline" onClick={() => requestClose()}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="button" onClick={onSave}>
+            {t('common.save')}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

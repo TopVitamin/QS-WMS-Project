@@ -20,9 +20,7 @@ export function ZoneDetailPage() {
   const toggleStatus = useZoneMasterStatusToggle()
 
   const zone = useDb((s) =>
-    warehouseCode && code
-      ? s.zoneMasters.find((z) => z.warehouseCode === warehouseCode && z.code === code)
-      : undefined,
+    warehouseCode && code ? s.zoneMasters.find((z) => z.warehouseCode === warehouseCode && z.code === code) : undefined,
   )
   const warehouse = useDb((s) => s.warehouseMasters.find((w) => w.code === warehouseCode))
 
@@ -51,9 +49,23 @@ export function ZoneDetailPage() {
             <BizCode>{zone.code}</BizCode>
           </DescriptionItem>
           <DescriptionItem label={t('masterZone.name')}>{zone.name}</DescriptionItem>
-          <DescriptionItem label={t('masterZone.zoneType')}>{t(ZONE_TYPE_I18N[zone.zoneType as ZoneType])}</DescriptionItem>
+          <DescriptionItem label={t('masterZone.zoneType')}>
+            {t(ZONE_TYPE_I18N[zone.zoneType as ZoneType])}
+          </DescriptionItem>
           <DescriptionItem label={t('masterZone.remark')} className="col-span-full xl:col-span-3">
             {zone.remark || <Empty />}
+          </DescriptionItem>
+          <DescriptionItem label={t('masterZone.allowMixedSku')}>
+            {t((zone.allowMixedSku ?? zone.zoneType !== 'PICK') ? 'common.yes' : 'common.no')}
+          </DescriptionItem>
+          <DescriptionItem label={t('masterZone.allowMixedLot')}>
+            {t((zone.allowMixedLot ?? false) ? 'common.yes' : 'common.no')}
+          </DescriptionItem>
+          <DescriptionItem label={t('masterZone.allowMixedQuality')}>
+            {t((zone.allowMixedQuality ?? false) ? 'common.yes' : 'common.no')}
+          </DescriptionItem>
+          <DescriptionItem label={t('masterZone.batteryAllowed')}>
+            {t((zone.batteryAllowed ?? false) ? 'common.yes' : 'common.no')}
           </DescriptionItem>
         </Descriptions>
       </Section>

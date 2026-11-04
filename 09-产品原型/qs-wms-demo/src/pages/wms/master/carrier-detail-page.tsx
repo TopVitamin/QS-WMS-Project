@@ -1,7 +1,7 @@
 import { Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useParams } from 'react-router'
+import { Navigate, useNavigate, useParams } from 'react-router'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { BizCode, DocNo, Empty } from '@/components/biz/display'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
@@ -14,20 +14,19 @@ import { Button } from '@/components/ui/button'
 import { usageStatusMeta } from '@/config/status'
 import { useCarrierMasterStatusToggle } from '@/hooks/use-carrier-master-status'
 import { useChannelMasterStatusToggle } from '@/hooks/use-channel-master-status'
-import { carrierShortDisplay } from '@/lib/carrier-master'
+import { carrierShortDisplay, channelDetailPath } from '@/lib/carrier-master'
 import { sortByUpdatedAtDesc } from '@/lib/master-data'
 import { useDb } from '@/mock/db'
 import type { ChannelMaster, UsageStatus } from '@/types/wms'
 import { CarrierFormDialog } from './carrier-form-dialog'
 import { ChannelFormDialog } from './channel-form-dialog'
 
-type ChannelDialogState =
-  | { mode: 'create' }
-  | { mode: 'edit' | 'view'; code: string }
+type ChannelDialogState = { mode: 'create' } | { mode: 'edit'; code: string }
 
 export function CarrierDetailPage() {
   const { t } = useTranslation()
   const { code } = useParams<{ code: string }>()
+  const navigate = useNavigate()
   const carrier = useDb((s) => s.carrierMasters.find((c) => c.code === code))
   const channelMasters = useDb((s) => s.channelMasters)
   const toggleCarrier = useCarrierMasterStatusToggle()
@@ -49,9 +48,7 @@ export function CarrierDetailPage() {
         enableSorting: false,
         enableHiding: false,
         meta: { pin: 'left', label: t('masterChannel.code') },
-        cell: ({ getValue }) => (
-          <DocNo onClick={() => setChannelDialog({ mode: 'view', code: getValue() })}>{getValue()}</DocNo>
-        ),
+        cell: ({ getValue }) => <DocNo onClick={() => navigate(channelDetailPath(getValue()))}>{getValue()}</DocNo>,
       }),
       col.accessor('name', {
         header: t('masterChannel.name'),
@@ -102,7 +99,7 @@ export function CarrierDetailPage() {
         },
       }),
     ])
-  }, [t, toggleChannel])
+  }, [navigate, t, toggleChannel])
 
   if (!code) return <Navigate to="/wms/master/carriers" replace />
   if (!carrier) return <Navigate to="/wms/master/carriers" replace />
@@ -112,7 +109,11 @@ export function CarrierDetailPage() {
   return (
     <PageContainer
       title={
-        <DetailTitle title={t('masterCarrier.detailTitle')} code={carrier.code} status={usageStatusMeta[carrier.status]} />
+        <DetailTitle
+          title={t('masterCarrier.detailTitle')}
+          code={carrier.code}
+          status={usageStatusMeta[carrier.status]}
+        />
       }
       actions={
         <MasterDetailActions
@@ -174,12 +175,7 @@ export function CarrierDetailPage() {
 
       <MasterAuditPanel scope="masterCarrier" updatedBy={carrier.updatedBy} updatedAt={carrier.updatedAt} />
 
-      <CarrierFormDialog
-        open={carrierDialog}
-        mode="edit"
-        carrierCode={carrier.code}
-        onOpenChange={setCarrierDialog}
-      />
+      <CarrierFormDialog open={carrierDialog} mode="edit" carrierCode={carrier.code} onOpenChange={setCarrierDialog} />
 
       <ChannelFormDialog
         open={channelDialog !== null}

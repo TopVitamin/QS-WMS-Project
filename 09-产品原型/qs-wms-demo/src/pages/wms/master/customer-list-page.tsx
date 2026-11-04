@@ -15,11 +15,7 @@ import { Input } from '@/components/ui/input'
 import { usageStatusMeta } from '@/config/status'
 import { useCustomerMasterStatusToggle } from '@/hooks/use-customer-master-status'
 import { useListFilters } from '@/hooks/use-list-filters'
-import {
-  customerDetailPath,
-  formatCustomerFullAddress,
-  OWNER_TYPE_I18N,
-} from '@/lib/customer-master'
+import { customerDetailPath, formatCustomerFullAddress, OWNER_TYPE_I18N } from '@/lib/customer-master'
 import { FILTER_ALL, sortByUpdatedAtDesc } from '@/lib/master-data'
 import { countryLabelKey, WAREHOUSE_COUNTRY_OPTIONS } from '@/lib/warehouse-master'
 import { useDb } from '@/mock/db'
@@ -98,7 +94,13 @@ export function CustomerListPage() {
         header: t('masterCustomer.fullAddress'),
         cell: ({ row }) => {
           const v = formatCustomerFullAddress(row.original, t(countryLabelKey(row.original.countryCode)))
-          return v ? <span className="block max-w-52 truncate" title={v}>{v}</span> : <Empty />
+          return v ? (
+            <span className="block max-w-52 truncate" title={v}>
+              {v}
+            </span>
+          ) : (
+            <Empty />
+          )
         },
       }),
       col.accessor('updatedAt', {
@@ -158,7 +160,8 @@ export function CustomerListPage() {
       }
     >
       <Panel className="p-4">
-        <FilterBar columns={6}
+        <FilterBar
+          columns={6}
           onSearch={applySearch}
           onReset={reset}
           advanced={

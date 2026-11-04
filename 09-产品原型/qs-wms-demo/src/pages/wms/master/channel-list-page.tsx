@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input'
 import { usageStatusMeta } from '@/config/status'
 import { useChannelMasterStatusToggle } from '@/hooks/use-channel-master-status'
 import { useListFilters } from '@/hooks/use-list-filters'
-import { carrierDetailPath } from '@/lib/carrier-master'
+import { carrierDetailPath, channelDetailPath } from '@/lib/carrier-master'
 import { FILTER_ALL, sortByUpdatedAtDesc } from '@/lib/master-data'
 import { codeNameText } from '@/lib/typography'
 import { useDb } from '@/mock/db'
@@ -53,7 +53,7 @@ function matchChannel(ch: ChannelMaster, filters: Filters): boolean {
   return true
 }
 
-type DialogState = { mode: 'create' | 'edit' | 'view'; code?: string } | null
+type DialogState = { mode: 'create' | 'edit'; code?: string } | null
 
 export function ChannelListPage() {
   const { t } = useTranslation()
@@ -86,9 +86,7 @@ export function ChannelListPage() {
         enableSorting: false,
         enableHiding: false,
         meta: { pin: 'left', label: t('masterChannel.code') },
-        cell: ({ getValue }) => (
-          <DocNo onClick={() => setDialog({ mode: 'view', code: getValue() })}>{getValue()}</DocNo>
-        ),
+        cell: ({ getValue }) => <DocNo onClick={() => navigate(channelDetailPath(getValue()))}>{getValue()}</DocNo>,
       }),
       col.accessor('name', {
         header: t('masterChannel.name'),
@@ -141,7 +139,11 @@ export function ChannelListPage() {
           return (
             <RowActions
               actions={[
-                { key: 'edit', label: t('masterChannel.edit'), onClick: () => setDialog({ mode: 'edit', code: ch.code }) },
+                {
+                  key: 'edit',
+                  label: t('masterChannel.edit'),
+                  onClick: () => setDialog({ mode: 'edit', code: ch.code }),
+                },
                 {
                   key: 'toggle',
                   label: t(enabled ? 'masterChannel.disableAction' : 'masterChannel.enableAction'),
@@ -182,7 +184,8 @@ export function ChannelListPage() {
       }
     >
       <Panel className="p-4">
-        <FilterBar columns={6}
+        <FilterBar
+          columns={6}
           onSearch={applySearch}
           onReset={reset}
           advanced={

@@ -6,9 +6,9 @@ import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DateTime, DocNo, Empty } from '@/components/biz/display'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailSheet } from '@/components/biz/detail-sheet'
-import { DetailOverview, DetailTitle, PageContainer, Panel, Section } from '@/components/biz/page-container'
+import { DetailTitle, PageContainer, Panel, Section } from '@/components/biz/page-container'
 import { TagLabel } from '@/components/biz/status-badge'
-import { SummaryCard, SummaryMetrics, SummaryProgress } from '@/components/biz/summary-card'
+import { DetailSummaryBar } from '@/components/biz/summary-card'
 import { Button } from '@/components/ui/button'
 import { putawayOrderStatusMeta, qualityMeta } from '@/config/status'
 import { isPutawayOrderOpen, planQty, skuKindCount, submittedQty } from '@/lib/putaway'
@@ -59,11 +59,19 @@ export function PutawayDetailPage() {
 
   return (
     <PageContainer
-      title={<DetailTitle title={t('putaway.detailTitle')} code={order.putawayNo} status={putawayOrderStatusMeta[order.status]} />}
+      title={
+        <DetailTitle
+          title={t('putaway.detailTitle')}
+          code={order.putawayNo}
+          status={putawayOrderStatusMeta[order.status]}
+        />
+      }
       actions={
         <>
           <Button variant="outline" asChild>
-            <Link to={listSearch ? `/wms/inbound/putaway?${listSearch}` : '/wms/inbound/putaway'}>{t('putaway.backToList')}</Link>
+            <Link to={listSearch ? `/wms/inbound/putaway?${listSearch}` : '/wms/inbound/putaway'}>
+              {t('putaway.backToList')}
+            </Link>
           </Button>
           {open && (
             <Button variant="outline" asChild>
@@ -73,75 +81,71 @@ export function PutawayDetailPage() {
             </Button>
           )}
           {open && (
-            <Button variant="outline" onClick={() => navigate('/pda/putaway', { state: { putawayNo: order.putawayNo } })}>
+            <Button
+              variant="outline"
+              onClick={() => navigate('/pda/putaway', { state: { putawayNo: order.putawayNo } })}
+            >
               {t('putaway.openPda')}
             </Button>
           )}
         </>
       }
     >
-      <DetailOverview
-        aside={
-          <SummaryCard title={t('putaway.progressTitle')} description={t('putaway.progressHint')}>
-            <SummaryProgress
-              label={t('inbound.putawayProgress')}
-              tone="green"
-              done={submitted}
-              total={planTotal}
-              pct={planTotal > 0 ? Math.round((submitted / planTotal) * 100) : null}
-            />
-            <SummaryMetrics
-              items={[
-                { label: t('inbound.skuCount'), value: skuKindCount(order) },
-                { label: t('putaway.planQty'), value: planTotal },
-                { label: t('putaway.putawayQty'), value: submitted, tone: 'green' },
-                { label: t('putaway.pendingQty'), value: planTotal - submitted, tone: 'orange', hidden: !open },
-              ]}
-            />
-          </SummaryCard>
-        }
-      >
-        <Section title={t('putaway.sectionBasic')}>
-          <Descriptions columns={3}>
-            <DescriptionItem label={t('inventory.quality')}>
-              <TagLabel meta={qualityMeta[order.qualityType]} />
-            </DescriptionItem>
-            <DescriptionItem label={t('putaway.sourceType')}>{t(`enum.putawaySource.${order.sourceType}`)}</DescriptionItem>
-            <DescriptionItem label={t('putaway.sourceNo')}>
-              {order.sourceType === 'INBOUND' ? (
-                <DocNo onClick={() => navigate(`/wms/inbound/orders/${order.sourceNo}`)}>{order.sourceNo}</DocNo>
-              ) : (
-                <DocNo onClick={() => navigate(`/wms/returns/orders/${order.sourceNo}`)}>{order.sourceNo}</DocNo>
-              )}
-            </DescriptionItem>
-            <DescriptionItem label={t('common.customer')}>
-              <CodeName code={customerCode(order.customerId)} name={customerName(order.customerId)} />
-            </DescriptionItem>
-            <DescriptionItem label={t('common.warehouse')}>
-              <CodeName code={order.warehouseCode} name={warehouseName} />
-            </DescriptionItem>
-            <DescriptionItem label={t('putaway.receiptNo')}>
-              <BizCode>{order.receiptNo}</BizCode>
-            </DescriptionItem>
-            <DescriptionItem label={t('inbound.workContainerNo')}>
-              {order.containerNo ? <BizCode>{order.containerNo}</BizCode> : t('putaway.noContainer')}
-            </DescriptionItem>
-            <DescriptionItem label={t('putaway.stagingLocation')}>
-              <BizCode>{order.stagingLocationCode}</BizCode>
-            </DescriptionItem>
-            <DescriptionItem label={t('common.createdAt')}>
-              <DateTime value={order.createdAt} />
-            </DescriptionItem>
-            <DescriptionItem label={t('putaway.submittedBy')}>{order.submittedBy ?? <Empty />}</DescriptionItem>
-            <DescriptionItem label={t('putaway.submittedAt')}>
-              <DateTime value={order.submittedAt} />
-            </DescriptionItem>
-            <DescriptionItem label={t('putaway.remark')} className="col-span-full xl:col-span-3" multiline>
-              {order.remark || <Empty />}
-            </DescriptionItem>
-          </Descriptions>
-        </Section>
-      </DetailOverview>
+      <DetailSummaryBar
+        label={t('inbound.putawayProgress')}
+        tone="green"
+        done={submitted}
+        total={planTotal}
+        pct={planTotal > 0 ? Math.round((submitted / planTotal) * 100) : null}
+        metrics={[
+          { label: t('inbound.skuCount'), value: skuKindCount(order) },
+          { label: t('common.lineCount'), value: order.planLines.length },
+          { label: t('inventory.quality'), value: <TagLabel meta={qualityMeta[order.qualityType]} /> },
+        ]}
+      />
+
+      <Section title={t('putaway.sectionBasic')}>
+        <Descriptions columns={4}>
+          <DescriptionItem label={t('inventory.quality')}>
+            <TagLabel meta={qualityMeta[order.qualityType]} />
+          </DescriptionItem>
+          <DescriptionItem label={t('putaway.sourceType')}>
+            {t(`enum.putawaySource.${order.sourceType}`)}
+          </DescriptionItem>
+          <DescriptionItem label={t('putaway.sourceNo')}>
+            {order.sourceType === 'INBOUND' ? (
+              <DocNo onClick={() => navigate(`/wms/inbound/orders/${order.sourceNo}`)}>{order.sourceNo}</DocNo>
+            ) : (
+              <DocNo onClick={() => navigate(`/wms/returns/orders/${order.sourceNo}`)}>{order.sourceNo}</DocNo>
+            )}
+          </DescriptionItem>
+          <DescriptionItem label={t('common.customer')}>
+            <CodeName code={customerCode(order.customerId)} name={customerName(order.customerId)} />
+          </DescriptionItem>
+          <DescriptionItem label={t('common.warehouse')}>
+            <CodeName code={order.warehouseCode} name={warehouseName} />
+          </DescriptionItem>
+          <DescriptionItem label={t('putaway.receiptNo')}>
+            <BizCode>{order.receiptNo}</BizCode>
+          </DescriptionItem>
+          <DescriptionItem label={t('inbound.workContainerNo')}>
+            {order.containerNo ? <BizCode>{order.containerNo}</BizCode> : t('putaway.noContainer')}
+          </DescriptionItem>
+          <DescriptionItem label={t('putaway.stagingLocation')}>
+            <BizCode>{order.stagingLocationCode}</BizCode>
+          </DescriptionItem>
+          <DescriptionItem label={t('common.createdAt')}>
+            <DateTime value={order.createdAt} />
+          </DescriptionItem>
+          <DescriptionItem label={t('putaway.submittedBy')}>{order.submittedBy ?? <Empty />}</DescriptionItem>
+          <DescriptionItem label={t('putaway.submittedAt')}>
+            <DateTime value={order.submittedAt} />
+          </DescriptionItem>
+          <DescriptionItem label={t('putaway.remark')} className="col-span-full" multiline>
+            {order.remark || <Empty />}
+          </DescriptionItem>
+        </Descriptions>
+      </Section>
 
       <PutawayDetailTabs order={order} logs={logs} onViewSerials={setSerialLine} />
 
@@ -235,7 +239,9 @@ function SerialSheet({ line, onClose }: { line?: PutawayActualLine; onClose: () 
       open={!!line}
       onClose={onClose}
       title={line ? t('putaway.serialTitle', { line: line.lineNo }) : ''}
-      description={line ? `${t('inbound.targetLocation')} ${line.locationCode} · ${line.skuCode} · ${line.qty}` : undefined}
+      description={
+        line ? `${t('inbound.targetLocation')} ${line.locationCode} · ${line.skuCode} · ${line.qty}` : undefined
+      }
     >
       {line && (
         <DataTable

@@ -31,7 +31,7 @@ const emptyFilters: Filters = { code: '', name: '', status: FILTER_ALL }
 
 function matchCarrier(c: CarrierMaster, filters: Filters): boolean {
   if (filters.code && !c.code.toLowerCase().includes(filters.code.trim().toLowerCase())) return false
-  if (filters.name && !c.name.includes(filters.name.trim()) && !(c.shortName?.includes(filters.name.trim()))) return false
+  if (filters.name && !c.name.includes(filters.name.trim()) && !c.shortName?.includes(filters.name.trim())) return false
   if (filters.status !== FILTER_ALL && c.status !== filters.status) return false
   return true
 }
@@ -101,7 +101,11 @@ export function CarrierListPage() {
           return (
             <RowActions
               actions={[
-                { key: 'edit', label: t('masterCarrier.edit'), onClick: () => setDialog({ mode: 'edit', code: c.code }) },
+                {
+                  key: 'edit',
+                  label: t('masterCarrier.edit'),
+                  onClick: () => setDialog({ mode: 'edit', code: c.code }),
+                },
                 {
                   key: 'toggle',
                   label: t(enabled ? 'masterCarrier.disableAction' : 'masterCarrier.enableAction'),

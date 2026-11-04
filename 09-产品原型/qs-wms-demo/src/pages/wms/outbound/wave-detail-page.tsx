@@ -5,9 +5,9 @@ import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
-import { DetailOverview, DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
+import { DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
 import { StatusBadge, TagLabel } from '@/components/biz/status-badge'
-import { SummaryCard, SummaryMetrics, SummaryProgress } from '@/components/biz/summary-card'
+import { DetailSummaryBar } from '@/components/biz/summary-card'
 import { Button } from '@/components/ui/button'
 import { outboundStatusMeta, outboundWaveStatusMeta, waveMemberStatusMeta } from '@/config/status'
 import { orderTotals, sum, taskTotals, waveStatus } from '@/lib/outbound-derive'
@@ -42,7 +42,12 @@ export function OutboundWaveDetailPage() {
         seq: i + 1,
         no,
         order: orders.find((o) => o.no === no),
-        share: sum(task?.lines ?? [], (l) => sum(l.shares.filter((p) => p.orderNo === no), (p) => p.qty)),
+        share: sum(task?.lines ?? [], (l) =>
+          sum(
+            l.shares.filter((p) => p.orderNo === no),
+            (p) => p.qty,
+          ),
+        ),
       })),
     [wave, orders, task],
   )
@@ -64,7 +69,9 @@ export function OutboundWaveDetailPage() {
       col.accessor('seq', { header: t('outbound.ui.memberSeq'), meta: { align: 'right' } }),
       col.accessor('no', {
         header: t('outbound.ui.no'),
-        cell: ({ getValue }) => <DocNo onClick={() => navigate(`/wms/outbound/orders/${getValue()}`)}>{getValue()}</DocNo>,
+        cell: ({ getValue }) => (
+          <DocNo onClick={() => navigate(`/wms/outbound/orders/${getValue()}`)}>{getValue()}</DocNo>
+        ),
       }),
       col.accessor((m) => (m.order?.status === 'CANCELLED' ? 'CANCELLED' : 'ACTIVE'), {
         id: 'memberStatus',
@@ -121,7 +128,9 @@ export function OutboundWaveDetailPage() {
       }),
       col.accessor('orderNo', {
         header: t('outbound.ui.no'),
-        cell: ({ getValue }) => <DocNo onClick={() => navigate(`/wms/outbound/orders/${getValue()}`)}>{getValue()}</DocNo>,
+        cell: ({ getValue }) => (
+          <DocNo onClick={() => navigate(`/wms/outbound/orders/${getValue()}`)}>{getValue()}</DocNo>
+        ),
       }),
       col.accessor('itemNo', { header: t('outbound.ui.orderLineNo'), meta: { align: 'right' } }),
       col.accessor('qty', {
@@ -162,49 +171,42 @@ export function OutboundWaveDetailPage() {
         </>
       }
     >
-      <DetailOverview
-        aside={
-          <SummaryCard title={t('outbound.ui.pickProgress')}>
-            <SummaryProgress
-              label={t('outbound.ui.pickedQty')}
-              done={qty.picked}
-              total={qty.planned}
-              pct={qty.planned ? Math.round((qty.picked / qty.planned) * 100) : null}
+      <DetailSummaryBar
+        label={t('outbound.ui.pickProgress')}
+        done={qty.picked}
+        total={qty.planned}
+        pct={qty.planned ? Math.round((qty.picked / qty.planned) * 100) : null}
+        metrics={[
+          { label: t('outbound.ui.waveOrderCount'), value: wave.members.length },
+          { label: t('outbound.ui.cancelledOrders'), value: cancelled, tone: 'gray' },
+        ]}
+      />
+
+      <Section title={t('outbound.ui.basic')}>
+        <Descriptions columns={4}>
+          <DescriptionItem label={t('outbound.ui.owner')}>
+            <CodeName code={customerCode(wave.customerId)} name={customerName(wave.customerId)} />
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.warehouse')}>
+            <CodeName
+              code={wave.warehouseCode}
+              name={warehouseMasters.find((w) => w.code === wave.warehouseCode)?.name}
             />
-            <SummaryMetrics
-              items={[
-                { label: t('outbound.ui.waveOrderCount'), value: wave.members.length },
-                { label: t('outbound.ui.planned'), value: qty.planned },
-                { label: t('outbound.ui.pickedQty'), value: qty.picked, tone: 'blue' },
-                { label: t('outbound.ui.cancelledOrders'), value: cancelled, tone: 'gray', hidden: cancelled === 0 },
-              ]}
-            />
-          </SummaryCard>
-        }
-      >
-        <Section title={t('outbound.ui.basic')}>
-          <Descriptions columns={3}>
-            <DescriptionItem label={t('outbound.ui.owner')}>
-              <CodeName code={customerCode(wave.customerId)} name={customerName(wave.customerId)} />
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.warehouse')}>
-              <CodeName code={wave.warehouseCode} name={warehouseMasters.find((w) => w.code === wave.warehouseCode)?.name} />
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.waveTask')}>
-              <DocNo onClick={() => navigate(`/wms/outbound/pick-tasks/${wave.taskNo}`)}>{wave.taskNo}</DocNo>
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.waveOrderCount')}>
-              <Num value={wave.members.length} />
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.createdAt')}>
-              <DateTime value={wave.createdAt} />
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.waveRemark')} className="col-span-full xl:col-span-3" multiline>
-              {wave.remark || <Empty />}
-            </DescriptionItem>
-          </Descriptions>
-        </Section>
-      </DetailOverview>
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.waveTask')}>
+            <DocNo onClick={() => navigate(`/wms/outbound/pick-tasks/${wave.taskNo}`)}>{wave.taskNo}</DocNo>
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.waveOrderCount')}>
+            <Num value={wave.members.length} />
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.createdAt')}>
+            <DateTime value={wave.createdAt} />
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.waveRemark')} className="col-span-full" multiline>
+            {wave.remark || <Empty />}
+          </DescriptionItem>
+        </Descriptions>
+      </Section>
 
       <DetailTabs
         param="tab"
@@ -219,7 +221,9 @@ export function OutboundWaveDetailPage() {
                 columns={memberColumns}
                 getRowId={(m) => m.no}
                 selectable={false}
-                getRowClassName={(m: MemberRow) => (m.order?.status === 'CANCELLED' ? 'text-muted-foreground' : undefined)}
+                getRowClassName={(m: MemberRow) =>
+                  m.order?.status === 'CANCELLED' ? 'text-muted-foreground' : undefined
+                }
               />
             ),
           },

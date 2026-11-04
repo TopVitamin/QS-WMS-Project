@@ -5,9 +5,9 @@ import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
-import { DetailOverview, DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
+import { DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
 import { TagLabel } from '@/components/biz/status-badge'
-import { SummaryCard, SummaryMetrics, SummaryProgress } from '@/components/biz/summary-card'
+import { DetailSummaryBar } from '@/components/biz/summary-card'
 import { Button } from '@/components/ui/button'
 import { outboundPutbackStatusMeta, qualityMeta, unpickReasonMeta } from '@/config/status'
 import { putbackExpected, putbackPlacements, putbackReturned } from '@/lib/outbound-derive'
@@ -74,7 +74,10 @@ export function OutboundPutbackDetailPage() {
         header: t('outbound.ui.sku'),
         cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue())?.name} />,
       }),
-      col.accessor('location', { header: t('outbound.ui.target'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
+      col.accessor('location', {
+        header: t('outbound.ui.target'),
+        cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
+      }),
       col.accessor('qty', {
         header: t('outbound.ui.returnQty'),
         meta: { align: 'right' },
@@ -100,7 +103,11 @@ export function OutboundPutbackDetailPage() {
   return (
     <PageContainer
       title={
-        <DetailTitle title={t('outbound.ui.putbackTitle')} code={putback.no} status={outboundPutbackStatusMeta[putback.status]} />
+        <DetailTitle
+          title={t('outbound.ui.putbackTitle')}
+          code={putback.no}
+          status={outboundPutbackStatusMeta[putback.status]}
+        />
       }
       actions={
         <>
@@ -120,59 +127,50 @@ export function OutboundPutbackDetailPage() {
         </>
       }
     >
-      <DetailOverview
-        aside={
-          <SummaryCard title={t('outbound.ui.putbackProgress')} description={t('outbound.ui.putbackProgressHint')}>
-            <SummaryProgress
-              label={t('outbound.ui.returned')}
-              done={returned}
-              total={expected}
-              tone="green"
-              pct={expected ? Math.round((returned / expected) * 100) : null}
+      <DetailSummaryBar
+        label={t('outbound.ui.putbackProgress')}
+        done={returned}
+        total={expected}
+        tone="green"
+        pct={expected ? Math.round((returned / expected) * 100) : null}
+        metrics={[
+          { label: t('common.lineCount'), value: putback.lines.length },
+          { label: t('outbound.ui.pendingReturn'), value: expected - returned, tone: 'orange' },
+        ]}
+      />
+
+      <Section title={t('outbound.ui.basic')}>
+        <Descriptions columns={4}>
+          <DescriptionItem label={t('outbound.ui.reason')}>
+            <TagLabel meta={unpickReasonMeta[putback.reason]} />
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.sourceOrder')}>
+            <DocNo onClick={() => navigate(`/wms/outbound/orders/${putback.orderNo}`)}>{putback.orderNo}</DocNo>
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.owner')}>
+            <CodeName code={customerCode(putback.customerId)} name={customerName(putback.customerId)} />
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.warehouse')}>
+            <CodeName
+              code={putback.warehouseCode}
+              name={warehouseMasters.find((w) => w.code === putback.warehouseCode)?.name}
             />
-            <SummaryMetrics
-              items={[
-                { label: t('outbound.ui.expected'), value: expected },
-                { label: t('outbound.ui.returned'), value: returned, tone: 'green' },
-                { label: t('outbound.ui.pendingReturn'), value: expected - returned, tone: 'orange', hidden: done },
-              ]}
-            />
-          </SummaryCard>
-        }
-      >
-        <Section title={t('outbound.ui.basic')}>
-          <Descriptions columns={3}>
-            <DescriptionItem label={t('outbound.ui.reason')}>
-              <TagLabel meta={unpickReasonMeta[putback.reason]} />
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.sourceOrder')}>
-              <DocNo onClick={() => navigate(`/wms/outbound/orders/${putback.orderNo}`)}>{putback.orderNo}</DocNo>
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.owner')}>
-              <CodeName code={customerCode(putback.customerId)} name={customerName(putback.customerId)} />
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.warehouse')}>
-              <CodeName
-                code={putback.warehouseCode}
-                name={warehouseMasters.find((w) => w.code === putback.warehouseCode)?.name}
-              />
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.stagingSource')}>
-              {putback.lines[0]?.fromLocation ? <BizCode>{putback.lines[0].fromLocation}</BizCode> : <Empty />}
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.createdAt')}>
-              <DateTime value={putback.createdAt} />
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.submittedBy')}>{putback.submittedBy || <Empty />}</DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.submittedAt')}>
-              <DateTime value={putback.completedAt} />
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.remark')} className="col-span-full xl:col-span-3" multiline>
-              {putback.remark || <Empty />}
-            </DescriptionItem>
-          </Descriptions>
-        </Section>
-      </DetailOverview>
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.stagingSource')}>
+            {putback.lines[0]?.fromLocation ? <BizCode>{putback.lines[0].fromLocation}</BizCode> : <Empty />}
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.createdAt')}>
+            <DateTime value={putback.createdAt} />
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.submittedBy')}>{putback.submittedBy || <Empty />}</DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.submittedAt')}>
+            <DateTime value={putback.completedAt} />
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.remark')} className="col-span-full" multiline>
+            {putback.remark || <Empty />}
+          </DescriptionItem>
+        </Descriptions>
+      </Section>
 
       <DetailTabs
         param="tab"

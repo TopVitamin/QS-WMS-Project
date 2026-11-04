@@ -5,12 +5,15 @@ import { BULK_BOX_KEY, boxKeyOf } from '@/stores/pda-receive-session'
 
 export { BULK_BOX_KEY, boxKeyOf }
 
-/** Web 收货作业台里的一个容器（或一组无容器收货），edits 按 SKU 记本次录入 */
+/**
+ * Web 收货作业台里的一个容器（或一组无容器收货）。edits 按 SKU 记本次录入的批次行：
+ * 普通商品只有一行；启用批次/效期的商品每批一行，数量相同也不合并（主 PRD R16）。
+ */
 export interface WebReceiveBox {
   key: string
   containerNo?: string
   bulkPiece: boolean
-  edits: Record<string, InboundReceiveDraft>
+  edits: Record<string, InboundReceiveDraft[]>
 }
 
 export interface WebReceiveSession {
@@ -48,6 +51,22 @@ export const useWebReceiveSession = create<WebReceiveSessionState>()(
         }),
       reset: () => set({ sessions: {} }),
     }),
-    { name: 'qs-wms-demo-web-receive', version: 1 },
+    {
+      name: 'qs-wms-demo-web-receive',
+      version: 2,
+      // v1 每个 SKU 一份录入：包成只有一行的批次行
+      migrate: (persisted, version) => {
+        const state = persisted as { sessions?: Record<string, { boxes: Array<{ edits: Record<string, unknown> }> }> }
+        if (version < 2)
+          Object.values(state.sessions ?? {}).forEach((session) =>
+            session.boxes.forEach((box) => {
+              box.edits = Object.fromEntries(
+                Object.entries(box.edits).map(([sku, edit]) => [sku, Array.isArray(edit) ? edit : [edit]]),
+              )
+            }),
+          )
+        return state as WebReceiveSessionState
+      },
+    },
   ),
 )

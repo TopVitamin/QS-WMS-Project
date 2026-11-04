@@ -6,9 +6,9 @@ import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
-import { DetailOverview, DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
+import { DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
 import { TagLabel } from '@/components/biz/status-badge'
-import { SummaryCard, SummaryMetrics, SummaryProgress } from '@/components/biz/summary-card'
+import { DetailSummaryBar } from '@/components/biz/summary-card'
 import { Button } from '@/components/ui/button'
 import { inventoryFeatureMeta, qualityMeta, stocktakeSourceMeta, stocktakeStatusMeta } from '@/config/status'
 import { lineDiff, stocktakeSummary } from '@/lib/inventory-derive'
@@ -318,103 +318,83 @@ export function StocktakeDetailPage() {
         </>
       }
     >
-      <DetailOverview
-        aside={
-          <SummaryCard
-            title={t('inventory.stocktake.progress')}
-            description={counting ? t('inventory.stocktake.progressHint') : t('inventory.stocktake.closedHint')}
-          >
-            <SummaryProgress
-              label={t('inventory.stocktake.countedCount')}
-              done={summary.countedCount}
-              total={summary.lineCount}
-              tone={summary.countedCount === summary.lineCount ? 'green' : 'blue'}
-              pct={summary.lineCount ? Math.round((summary.countedCount / summary.lineCount) * 100) : null}
-            />
-            <SummaryMetrics
-              items={[
-                { label: t('inventory.stocktake.skuCount'), value: summary.skuCount },
-                { label: t('inventory.stocktake.lineCount'), value: summary.lineCount },
-                { label: t('inventory.stocktake.countedCount'), value: summary.countedCount, tone: 'green' },
-                {
-                  label: t('inventory.stocktake.diffCount'),
-                  value: summary.diffCount,
-                  tone: summary.diffCount ? 'orange' : undefined,
-                },
-              ]}
-            />
-          </SummaryCard>
-        }
-      >
-        <Section title={t('inventory.basicInfo')}>
-          <Descriptions columns={3}>
-            <DescriptionItem label={t('inventory.warehouse')}>
-              <CodeName
-                code={count.warehouseCode}
-                name={warehouses.find((w) => w.code === count.warehouseCode)?.name}
-              />
-            </DescriptionItem>
-            <DescriptionItem label={t('inventory.stocktake.source')}>
-              <TagLabel meta={stocktakeSourceMeta[count.source]} />
-            </DescriptionItem>
-            <DescriptionItem label={t('alignment.initiatingZone')}>
-              {count.initiatingZoneCode ?? EMPTY_TEXT}
-            </DescriptionItem>
-            <DescriptionItem label={t('alignment.countScope')}>{t('alignment.fullCountScope')}</DescriptionItem>
-            <DescriptionItem label={t('inventory.stocktake.createdBy')}>{count.createdBy}</DescriptionItem>
-            <DescriptionItem label={t('inventory.stocktake.createdAt')}>
-              <DateTime value={count.createdAt} />
-            </DescriptionItem>
-            <DescriptionItem label={t('inventory.stocktake.skus')} multiline>
-              <span className="flex flex-wrap gap-x-3 gap-y-1">
-                {count.skus.map((k) => (
-                  <CodeName key={`${k.customerId}::${k.skuCode}`} code={k.skuCode} name={sku(k.skuCode)?.name} />
-                ))}
-              </span>
-            </DescriptionItem>
-            {first && (
-              <>
-                <DescriptionItem label={t('inventory.stocktake.stage')}>
-                  {t(`inventory.stage.${first.stage}`)}
-                </DescriptionItem>
-                <DescriptionItem label={t('inventory.stocktake.relatedRecord')}>
-                  {first.sourceNo ? <DocLink no={first.sourceNo} /> : <Empty />}
-                </DescriptionItem>
-              </>
-            )}
-            {count.status === 'COMPLETED' && (
-              <>
-                <DescriptionItem label={t('inventory.stocktake.confirmedBy')}>
-                  {count.confirmedBy || <Empty />}
-                </DescriptionItem>
-                <DescriptionItem label={t('inventory.stocktake.confirmedAt')}>
-                  <DateTime value={count.confirmedAt} />
-                </DescriptionItem>
-              </>
-            )}
-            {count.status === 'CANCELLED' && (
-              <>
-                <DescriptionItem label={t('inventory.stocktake.cancelledBy')}>
-                  {count.cancelledBy || <Empty />}
-                </DescriptionItem>
-                <DescriptionItem label={t('inventory.stocktake.cancelledAt')}>
-                  <DateTime value={count.cancelledAt} />
-                </DescriptionItem>
-                <DescriptionItem
-                  label={t('inventory.stocktake.cancelReason')}
-                  className="col-span-full xl:col-span-3"
-                  multiline
-                >
-                  {count.cancelReason || <Empty />}
-                </DescriptionItem>
-              </>
-            )}
-            <DescriptionItem label={t('inventory.stocktake.remark')} className="col-span-full xl:col-span-3" multiline>
-              {count.remark || <Empty />}
-            </DescriptionItem>
-          </Descriptions>
-        </Section>
-      </DetailOverview>
+      <DetailSummaryBar
+        label={t('inventory.stocktake.countedCount')}
+        done={summary.countedCount}
+        total={summary.lineCount}
+        tone={summary.countedCount === summary.lineCount ? 'green' : 'blue'}
+        pct={summary.lineCount ? Math.round((summary.countedCount / summary.lineCount) * 100) : null}
+        metrics={[
+          { label: t('inventory.stocktake.skuCount'), value: summary.skuCount },
+          {
+            label: t('inventory.stocktake.diffCount'),
+            value: summary.diffCount,
+            tone: summary.diffCount ? 'orange' : undefined,
+          },
+        ]}
+      />
+
+      <Section title={t('inventory.basicInfo')}>
+        <Descriptions columns={4}>
+          <DescriptionItem label={t('inventory.warehouse')}>
+            <CodeName code={count.warehouseCode} name={warehouses.find((w) => w.code === count.warehouseCode)?.name} />
+          </DescriptionItem>
+          <DescriptionItem label={t('inventory.stocktake.source')}>
+            <TagLabel meta={stocktakeSourceMeta[count.source]} />
+          </DescriptionItem>
+          <DescriptionItem label={t('alignment.initiatingZone')}>
+            {count.initiatingZoneCode ?? EMPTY_TEXT}
+          </DescriptionItem>
+          <DescriptionItem label={t('alignment.countScope')}>{t('alignment.fullCountScope')}</DescriptionItem>
+          <DescriptionItem label={t('inventory.stocktake.createdBy')}>{count.createdBy}</DescriptionItem>
+          <DescriptionItem label={t('inventory.stocktake.createdAt')}>
+            <DateTime value={count.createdAt} />
+          </DescriptionItem>
+          <DescriptionItem label={t('inventory.stocktake.skus')} multiline>
+            <span className="flex flex-wrap gap-x-3 gap-y-1">
+              {count.skus.map((k) => (
+                <CodeName key={`${k.customerId}::${k.skuCode}`} code={k.skuCode} name={sku(k.skuCode)?.name} />
+              ))}
+            </span>
+          </DescriptionItem>
+          {first && (
+            <>
+              <DescriptionItem label={t('inventory.stocktake.stage')}>
+                {t(`inventory.stage.${first.stage}`)}
+              </DescriptionItem>
+              <DescriptionItem label={t('inventory.stocktake.relatedRecord')}>
+                {first.sourceNo ? <DocLink no={first.sourceNo} /> : <Empty />}
+              </DescriptionItem>
+            </>
+          )}
+          {count.status === 'COMPLETED' && (
+            <>
+              <DescriptionItem label={t('inventory.stocktake.confirmedBy')}>
+                {count.confirmedBy || <Empty />}
+              </DescriptionItem>
+              <DescriptionItem label={t('inventory.stocktake.confirmedAt')}>
+                <DateTime value={count.confirmedAt} />
+              </DescriptionItem>
+            </>
+          )}
+          {count.status === 'CANCELLED' && (
+            <>
+              <DescriptionItem label={t('inventory.stocktake.cancelledBy')}>
+                {count.cancelledBy || <Empty />}
+              </DescriptionItem>
+              <DescriptionItem label={t('inventory.stocktake.cancelledAt')}>
+                <DateTime value={count.cancelledAt} />
+              </DescriptionItem>
+              <DescriptionItem label={t('inventory.stocktake.cancelReason')} className="col-span-full" multiline>
+                {count.cancelReason || <Empty />}
+              </DescriptionItem>
+            </>
+          )}
+          <DescriptionItem label={t('inventory.stocktake.remark')} className="col-span-full" multiline>
+            {count.remark || <Empty />}
+          </DescriptionItem>
+        </Descriptions>
+      </Section>
       <DetailTabs
         param="tab"
         items={[

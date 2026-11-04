@@ -34,6 +34,7 @@ import { createSkuMasters } from './sku-masters'
 import { createWarehouseMasters } from './warehouse-masters'
 import { createZoneMasters } from './zone-masters'
 import { createContainerSeed } from './container-seed'
+import { applySeedPutawayRuleRecommendations, createPutawayRules } from './seeds/putaway-rules'
 import { containerIdOf } from '@/lib/container-id'
 import { zoneTypeToLocationType } from '@/lib/location-master'
 import type { InboundResult, NewSkuRecord, UnclaimedRecord } from '@/types/inbound'
@@ -219,6 +220,8 @@ export interface SeedData extends OutboundData, ReturnData {
   warehouseMasters: WarehouseMaster[]
   zoneMasters: ZoneMaster[]
   locationMasters: LocationMaster[]
+  /** 上架规则（业务规则 → 上架规则） */
+  putawayRules: import('@/types/putaway-rule').PutawayRule[]
   carrierMasters: CarrierMaster[]
   channelMasters: ChannelMaster[]
   customerMasters: CustomerMaster[]
@@ -255,6 +258,7 @@ export function createSeedData(): SeedData {
   const { skuMasters, skuBarcodes } = createSkuMasters(customers, skus)
   const zoneMasters = createZoneMasters()
   const locationMasters = createLocationMasters()
+  const putawayRules = createPutawayRules()
   const locations = buildLocations()
   /** 主数据样例货位同步投影到作业库位，保证“资料里能看到的货位”也能被上架/盘点引用 */
   locationMasters.forEach((m) => {
@@ -497,6 +501,7 @@ export function createSeedData(): SeedData {
     warehouseMasters: createWarehouseMasters(),
     zoneMasters,
     locationMasters,
+    putawayRules,
     carrierMasters: createCarrierMasters(),
     channelMasters: createChannelMasters(),
     customerMasters,
@@ -679,10 +684,25 @@ export function createSeedData(): SeedData {
     allocatedQty: 0,
     firstInboundAt: '',
   })
+  const allPutawayOrders = [...seeded.putawayOrders, completedReturnPutaway]
+  const containers = createContainerSeed({ ...seeded, putawayOrders: allPutawayOrders })
+  const seededPutawayOrders = applySeedPutawayRuleRecommendations(allPutawayOrders, {
+    putawayRules,
+    locations: seeded.locations,
+    locationMasters: seeded.locationMasters,
+    zoneMasters: seeded.zoneMasters,
+    inventory: seeded.inventory,
+    putawayOrders: allPutawayOrders,
+    skuMasters: seeded.skuMasters,
+    containers,
+    inbounds: seeded.inbounds,
+    inventoryCounts: seeded.inventoryCounts,
+  })
   return {
     ...seeded,
-    putawayOrders: [...seeded.putawayOrders, completedReturnPutaway],
+    putawayRules,
+    putawayOrders: seededPutawayOrders,
     inventoryLogs: seeded.inventoryLogs.map((l) => (l.level === 'SKU' ? { ...l, qualityType: 'GOOD' as const } : l)),
-    containers: createContainerSeed(seeded),
+    containers,
   }
 }

@@ -6,7 +6,7 @@ import { useConfirm } from '@/hooks/use-confirm'
 import { useInbound, useReceivableInbounds } from '@/hooks/use-inbound'
 import { usePdaStep } from '@/hooks/use-pda-step'
 import { canReceiveInbound, lineUnreceivedQty } from '@/lib/inbound-derive'
-import { resolveInboundSkuScan, validateInboundReceiveDraft } from '@/lib/inbound-receive'
+import { duplicateBatchRow, resolveInboundSkuScan, validateInboundReceiveDraft } from '@/lib/inbound-receive'
 import { isNewSku } from '@/lib/new-sku'
 import { useDb, useLookups } from '@/mock/db'
 import { useCurrentWarehouse, useSettings } from '@/stores/settings'
@@ -76,6 +76,19 @@ export function useReceiveFlow() {
     [order, sessionUsage],
   )
 
+  /** 某条批次行可录上限：本次可收 − 同容器同 SKU 其他批次行（`rowId` 为空表示新增一行） */
+  const rowLimit = useCallback(
+    (skuCode: string, box: ReceiveSessionBox, rowId?: string) =>
+      Math.max(
+        0,
+        thisRemain(skuCode, box.key) -
+          box.lines
+            .filter((l) => l.skuCode === skuCode && l.rowId !== rowId)
+            .reduce((s, l) => s + l.goodQty + l.defectQty + l.rejectedQty, 0),
+      ),
+    [thisRemain],
+  )
+
   const resolveSku = useCallback(
     (code: string) =>
       order
@@ -86,6 +99,11 @@ export function useReceiveFlow() {
           )
         : undefined,
     [order, ownerCode, sku, skuBarcodes],
+  )
+
+  const master = useCallback(
+    (code: string) => skuMasters.find((m) => m.customerId === order?.customerId && m.code === code),
+    [order?.customerId, skuMasters],
   )
 
   /** 本单该商品是否新品：无 NS 记录即新品，扫到先进入量方屏（PDA 新品量方 PRD §3） */
@@ -138,9 +156,11 @@ export function useReceiveFlow() {
       for (const box of boxes) {
         for (const line of box.lines) {
           const item = order?.items.find((i) => i.skuCode === line.skuCode)
+          // 其他容器和同容器其他批次行都占同一个未收数量
           const others = scope
             .filter((b) => b.key !== box.key)
             .flatMap((b) => b.lines)
+            .concat(box.lines.filter((l) => l.rowId !== line.rowId))
             .filter((l) => l.skuCode === line.skuCode)
             .reduce((s, l) => s + l.goodQty + l.defectQty + l.rejectedQty, 0)
           const limit = item ? Math.max(0, lineUnreceivedQty(item) - others) : 0
@@ -148,11 +168,14 @@ export function useReceiveFlow() {
             ? validateInboundReceiveDraft({ ...line, receivedQty: line.goodQty + line.defectQty }, limit)
             : 'error.skuNotInOrder'
           if (err) return { box, skuCode: line.skuCode, errorKey: err }
+          const sameSku = box.lines.filter((l) => l.skuCode === line.skuCode)
+          if (sameSku[0] === line && duplicateBatchRow(sameSku, master(line.skuCode)) >= 0)
+            return { box, skuCode: line.skuCode, errorKey: 'inbound.receive.batchRowDuplicate' }
         }
       }
       return null
     },
-    [order, session.boxes],
+    [order, session.boxes, master],
   )
 
   const boxLabel = useCallback(
@@ -177,7 +200,8 @@ export function useReceiveFlow() {
     thisRemain,
     resolveSku,
     isNewSkuInOrder,
-    master: (code: string) => skuMasters.find((m) => m.customerId === order?.customerId && m.code === code),
+    master,
+    rowLimit,
     classifyNonContainer,
     notice,
     failScan,

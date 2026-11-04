@@ -4,7 +4,7 @@
 > 布局依据：[《容器资料页面骨架》](容器资料页面骨架.md)。字段依据：[《容器（详细稿）》](../../../字段清单合集/01-基础资料/容器/容器（详细稿）.tsv)。
 > 版本：WMS-V1.0｜日期：2026-10-27｜状态：待评审。
 
-**样式与组件**：布局与占位符合[需求文档 PRD / AGENTS.md](../../AGENTS.md)「布局硬规则」；列表参照 `container-list-page.tsx`，详情参照 `container-detail-page.tsx`，新增/编辑参照 `container-dialogs.tsx`。
+**样式与组件**：布局与占位符合[需求文档 PRD / AGENTS.md](../../AGENTS.md)「布局硬规则」；列表参照 `container-list-page.tsx`，详情参照 `container-detail-page.tsx`，新增/编辑参照 `container-create-page.tsx` / `container-edit-page.tsx`。
 
 ## 1. 页面概述
 
@@ -38,9 +38,10 @@
 
 | 位置 | 按钮 | 显示条件 | 行为 |
 | --- | --- | --- | --- |
-| 页头 | 新增容器 | 始终 | 打开新增 Dialog |
+| 页头 | 新增容器 | 始终 | 进入新增页 `/wms/master/containers/new` |
 | 页头 | 导出 | 始终 | `toast.info(common.exportMock)` |
 | 行内 | 详情 | 始终 | 进详情 |
+| 详情页头 | 编辑 | 始终 | 进入编辑页 `/wms/master/containers/:containerNo/edit?wh=` |
 | 行内 | 停用/启用 | 状态允许 | 打开确认 Dialog |
 
 ## 4. 列表表格
@@ -73,9 +74,9 @@
 | 页签 | 关联单据（单号、类型、状态；只读跳转） |
 | 页签 | 操作记录（时间、动作、操作人、说明） |
 
-## 6. 弹窗
+## 6. 页面与弹窗
 
-### 新增/编辑
+### 新增/编辑页
 
 | 字段 | 控件 | 校验 |
 | --- | --- | --- |
@@ -86,6 +87,8 @@
 | 最大件数/重量/体积 | `Input` | 可空；正整数/非负数 |
 | 父容器号 | `Select` | 可空；同仓同货主；最多一层 |
 | 备注 | `Textarea` | 选填 |
+
+### 停用/启用
 
 ### 停用/启用
 
@@ -128,14 +131,16 @@
 
 - 列表 `src/pages/wms/master/container-list-page.tsx`
 - 详情 `container-detail-page.tsx`
-- 弹窗 `container-dialogs.tsx`
+- 新增页 `container-create-page.tsx`、编辑页 `container-edit-page.tsx`、字段区 `container-form-fields.tsx`
+- 状态确认弹窗 `container-dialogs.tsx`
 - 派生 `src/lib/container-derive.ts`
 - 种子 `src/mock/container-seed.ts`
 
-现有实现差异：详情页签由页面内组件承载，`page-tabs.ts` 已补容器详情页签；未实现容器类型字典维护、跨仓调拨、批量导入。
+现有实现差异：新增/编辑为独立页面（2026-11-03 由弹窗调整）；未实现容器类型字典维护、跨仓调拨、批量导入。
 
 ## 修订记录
 
 | 日期 | 版本 | 变更摘要 |
 | --- | --- | --- |
 | 2026-10-27 | V1.0 | 新建容器资料三件制，补齐列表、详情、弹窗、反馈、Mock 与验收 |
+| 2026-11-03 | V1.1 | 新增/编辑由弹窗改为独立页面；状态确认仍用弹窗 |

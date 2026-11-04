@@ -7,12 +7,15 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import {
+  allowMixedLotOfMode,
   enabledZonesForWarehouse,
   findZone,
+  mixedLotModeOf,
   PRODUCT_FORM_I18N,
   PRODUCT_FORM_OPTIONS,
   ZONE_TYPE_I18N,
   type LocationMasterFormErrors,
+  type LocationMixedLotMode,
 } from '@/lib/location-master'
 import { codeNameText, EMPTY_TEXT } from '@/lib/typography'
 import { useDb } from '@/mock/db'
@@ -41,10 +44,9 @@ export function LocationFormFields({
   const zoneMasters = useDb((s) => s.zoneMasters)
   const warehouseMasters = useDb((s) => s.warehouseMasters)
 
-  const zoneOptions =
-    form.warehouseCode
-      ? enabledZonesForWarehouse(zoneMasters, form.warehouseCode)
-      : zoneMasters.filter((z) => z.status === 'ENABLED')
+  const zoneOptions = form.warehouseCode
+    ? enabledZonesForWarehouse(zoneMasters, form.warehouseCode)
+    : zoneMasters.filter((z) => z.status === 'ENABLED')
 
   const onZoneChange = (zoneCode: string) => {
     const zone = findZone(zoneMasters, zoneCode)
@@ -65,6 +67,7 @@ export function LocationFormFields({
   }
 
   const warehouseName = warehouseMasters.find((w) => w.code === form.warehouseCode)?.name
+  const zoneAllowsMixedLot = findZone(zoneMasters, form.zoneCode)?.allowMixedLot === true
 
   const sequenceInput = (key: 'putawaySequence' | 'pickSequence') => (
     <Input
@@ -131,13 +134,25 @@ export function LocationFormFields({
       <Section title={t('masterLocation.sectionStructure')}>
         <FormGrid>
           <FormField label={t('masterLocation.aisle')}>
-            <Input value={form.aisle ?? ''} placeholder={ph} onChange={(e) => setForm({ ...form, aisle: e.target.value })} />
+            <Input
+              value={form.aisle ?? ''}
+              placeholder={ph}
+              onChange={(e) => setForm({ ...form, aisle: e.target.value })}
+            />
           </FormField>
           <FormField label={t('masterLocation.bay')}>
-            <Input value={form.bay ?? ''} placeholder={ph} onChange={(e) => setForm({ ...form, bay: e.target.value })} />
+            <Input
+              value={form.bay ?? ''}
+              placeholder={ph}
+              onChange={(e) => setForm({ ...form, bay: e.target.value })}
+            />
           </FormField>
           <FormField label={t('masterLocation.level')}>
-            <Input value={form.level ?? ''} placeholder={ph} onChange={(e) => setForm({ ...form, level: e.target.value })} />
+            <Input
+              value={form.level ?? ''}
+              placeholder={ph}
+              onChange={(e) => setForm({ ...form, level: e.target.value })}
+            />
           </FormField>
         </FormGrid>
       </Section>
@@ -156,6 +171,25 @@ export function LocationFormFields({
           ))}
         </div>
         <p className="text-xs text-muted-foreground">{t('masterLocation.productFormHint')}</p>
+        <FormGrid>
+          <FormField label={t('masterLocation.mixedLot')}>
+            <OptionSelect<LocationMixedLotMode>
+              value={mixedLotModeOf(form.allowMixedLot)}
+              onValueChange={(mode) => setForm({ ...form, allowMixedLot: allowMixedLotOfMode(mode) })}
+              options={[
+                {
+                  value: 'FOLLOW',
+                  label: t('masterLocation.mixedLotFollow', {
+                    value: t(zoneAllowsMixedLot ? 'masterLocation.mixedLotAllow' : 'masterLocation.mixedLotDeny'),
+                  }),
+                },
+                { value: 'ALLOW', label: t('masterLocation.mixedLotAllow') },
+                { value: 'DENY', label: t('masterLocation.mixedLotDeny') },
+              ]}
+            />
+          </FormField>
+        </FormGrid>
+        <p className="text-xs text-muted-foreground">{t('masterLocation.mixedLotHint')}</p>
       </Section>
     </>
   )

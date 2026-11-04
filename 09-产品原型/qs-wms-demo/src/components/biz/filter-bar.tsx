@@ -1,5 +1,5 @@
 import { ChevronDown, RotateCcw, Search } from 'lucide-react'
-import { Children, useState } from 'react'
+import { Children, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { connectFieldControl, useFieldA11y } from '@/components/biz/field-a11y'
 import { Button } from '@/components/ui/button'
@@ -7,9 +7,7 @@ import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
 interface FilterBarProps {
-  /**
-   * PRD 统一写 `columns={6}`。布局固定 6 列，只接受 6；设为必填，漏写会在类型检查时报错。
-   */
+  /** PRD 统一写 `columns={6}`：宽屏一行 6 个筛选条件 */
   columns: 6
   /** 常显筛选项，最多 5 个 */
   children: React.ReactNode
@@ -19,57 +17,58 @@ interface FilterBarProps {
   onReset: () => void
 }
 
-/** 常显不足 5 项时，查询/重置列紧跟最后一项，不空列 */
-const actionColStart: Record<number, string> = {
-  1: 'xl:col-start-2',
-  2: 'xl:col-start-3',
-  3: 'xl:col-start-4',
-  4: 'xl:col-start-5',
-  5: 'xl:col-start-6',
-}
-
 /**
- * 列表筛选区：所有管理端列表统一 6 列栅格（xl），常显最多 5 个筛选项，
- * 第 6 列底对齐放查询 / 重置（有 advanced 时再加展开 / 收起）。
- * md 以下及 md～xl 之间操作区独占一行，避免与末列筛选项横向挤叠。
+ * 列表筛选区。
+ *
+ * 字段与操作组在同一个换行容器里：字段按容器宽度固定为 1/2 / 1/3 / 1/4 / 1/5 / 1/6 宽，
+ * 操作组按按钮内容宽固定、`ml-auto` 靠右。剩余空间放得下三个按钮时，它们就在最后一行右侧；
+ * 放不下时整组换到下一行，仍靠右——换行单位是整组，查询 / 重置 / 展开 不会被拆开。
+ *
+ * 列数用容器查询（`@[...]`）而不是 viewport：侧边栏收起或展开后，判断依据仍是筛选区实际宽度。
  */
 export function FilterBar({ children, advanced, onSearch, onReset }: FilterBarProps) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
-  const primaryCount = Children.count(children)
+  const advancedId = useId()
   const showExpand = advanced ? Children.count(advanced) > 0 : false
-  const actionCol = actionColStart[Math.min(Math.max(primaryCount, 1), 5)]
   return (
     <form
-      className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-3 xl:grid-cols-6"
+      className="@container"
       onSubmit={(e) => {
         e.preventDefault()
         onSearch()
       }}
     >
-      {children}
-      {showExpand && expanded && advanced}
-      <div
-        className={cn(
-          'flex min-w-0 max-w-full flex-wrap items-end justify-end gap-2',
-          'col-span-full md:col-span-3 xl:col-span-1',
-          actionCol,
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+        {children}
+        {showExpand && expanded && (
+          <div id={advancedId} className="contents">
+            {advanced}
+          </div>
         )}
-      >
-        <Button type="submit">
-          <Search data-icon="inline-start" />
-          {t('common.search')}
-        </Button>
-        <Button type="button" variant="outline" onClick={onReset}>
-          <RotateCcw data-icon="inline-start" />
-          {t('common.reset')}
-        </Button>
-        {showExpand && (
-          <Button type="button" variant="ghost" className="text-primary" onClick={() => setExpanded((v) => !v)}>
-            {expanded ? t('common.collapse') : t('common.expand')}
-            <ChevronDown data-icon="inline-end" className={cn('transition-transform', expanded && 'rotate-180')} />
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <Button type="submit">
+            <Search data-icon="inline-start" />
+            {t('common.search')}
           </Button>
-        )}
+          <Button type="button" variant="outline" onClick={onReset}>
+            <RotateCcw data-icon="inline-start" />
+            {t('common.reset')}
+          </Button>
+          {showExpand && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-primary"
+              aria-expanded={expanded}
+              aria-controls={expanded ? advancedId : undefined}
+              onClick={() => setExpanded((v) => !v)}
+            >
+              {expanded ? t('common.collapse') : t('common.expand')}
+              <ChevronDown data-icon="inline-end" className={cn('transition-transform', expanded && 'rotate-180')} />
+            </Button>
+          )}
+        </div>
       </div>
     </form>
   )
@@ -78,7 +77,18 @@ export function FilterBar({ children, advanced, onSearch, onReset }: FilterBarPr
 export function FilterItem({ label, children }: { label: string; children: React.ReactNode }) {
   const a11y = useFieldA11y()
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div
+      // 宽度按「每行 N 个 + N-1 个 1rem 间距」算；改 gap-x-4 时这些 calc 要一起改。
+      className={cn(
+        'flex min-w-0 flex-col gap-1.5',
+        'w-full shrink-0',
+        '@[24rem]:w-[calc((100%_-_1rem)/2)]',
+        '@[36rem]:w-[calc((100%_-_2rem)/3)]',
+        '@[44rem]:w-[calc((100%_-_3rem)/4)]',
+        '@[56rem]:w-[calc((100%_-_4rem)/5)]',
+        '@[68rem]:w-[calc((100%_-_5rem)/6)]',
+      )}
+    >
       <Label htmlFor={a11y.controlId} className="text-xs font-normal text-muted-foreground">
         {label}
       </Label>

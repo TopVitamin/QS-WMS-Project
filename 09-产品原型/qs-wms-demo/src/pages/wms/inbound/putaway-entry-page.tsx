@@ -230,7 +230,7 @@ function EntryWorkspace({ order, listSearch }: { order: PutawayOrder; listSearch
       })
       return
     }
-    const error = validatePutawayLocation(order, location.code, putaway.locationContext)
+    const error = validatePutawayLocation(order, location.code, putaway.locationContext, target)
     if (error) {
       setActiveLineNo(target.lineNo)
       scanResult(false, {
@@ -346,7 +346,7 @@ function EntryWorkspace({ order, listSearch }: { order: PutawayOrder; listSearch
   const checkTypedLocation = (line: PutawayPlanLine, draft: EntryDraft) => {
     const code = draft.locationCode.trim()
     if (!code) return
-    const error = validatePutawayLocation(order, code, putaway.locationContext)
+    const error = validatePutawayLocation(order, code, putaway.locationContext, line)
     if (!error) return
     setFailedDraftId(draft.id)
     setActiveLineNo(line.lineNo)
@@ -498,6 +498,8 @@ function EntryWorkspace({ order, listSearch }: { order: PutawayOrder; listSearch
                                 <LocationInput
                                   value={draft.locationCode}
                                   suggestion={suggestion}
+                                  ruleCode={line.matchedRuleCode}
+                                  ruleLineId={line.matchedRuleLineId}
                                   invalid={failedDraftId === draft.id}
                                   label={`${label} ${t('putaway.entry.location')}`}
                                   onChange={(value) => updateDraft(line.lineNo, draft.id, { locationCode: value })}
@@ -653,6 +655,8 @@ function EntryWorkspace({ order, listSearch }: { order: PutawayOrder; listSearch
 function LocationInput({
   value,
   suggestion,
+  ruleCode,
+  ruleLineId,
   invalid,
   label,
   onChange,
@@ -663,6 +667,8 @@ function LocationInput({
 }: {
   value: string
   suggestion?: string
+  ruleCode?: string
+  ruleLineId?: string
   invalid: boolean
   label: string
   onChange: (value: string) => void
@@ -720,6 +726,11 @@ function LocationInput({
       </div>
       {differs && (
         <span className="text-sm text-warning-text">{t('putaway.entry.suggested', { location: suggestion })}</span>
+      )}
+      {ruleCode && (
+        <span className="text-xs text-muted-foreground">
+          {t('putaway.ruleShort', { code: ruleCode, lineId: ruleLineId })}
+        </span>
       )}
     </div>
   )

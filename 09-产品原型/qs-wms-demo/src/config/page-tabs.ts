@@ -13,15 +13,33 @@ export function resolvePageTab(pathname: string): PageTab | undefined {
       titleKey: outboundEntry[1] === 'pick-tasks' ? 'outbound.entry.pickTitle' : 'outbound.entry.returnTitle',
     }
   const outbound = pathname.match(/^\/wms\/outbound\/(orders|waves|pick-tasks|return-putaway)\/[^/]+$/)
-  if (outbound) return { path: pathname, titleKey: `outbound.ui.${({ orders: 'order', waves: 'wave', 'pick-tasks': 'task', 'return-putaway': 'putback' } as const)[outbound[1] as 'orders']}Title` }
+  if (outbound)
+    return {
+      path: pathname,
+      titleKey: `outbound.ui.${({ orders: 'order', waves: 'wave', 'pick-tasks': 'task', 'return-putaway': 'putback' } as const)[outbound[1] as 'orders']}Title`,
+    }
+  if (pathname === '/wms/outbound/messages') {
+    return { path: pathname, titleKey: 'outbound.ui.messages' }
+  }
   const returnReceive = pathname.match(/^\/wms\/returns\/orders\/[^/]+\/receive$/)
   if (returnReceive) return { path: pathname, titleKey: 'return.receive.title' }
   const returnDetail = pathname.match(/^\/wms\/returns\/orders\/[^/]+$/)
   if (returnDetail) return { path: pathname, titleKey: 'return.detailTitle' }
 
+  if (pathname === '/wms/rules/putaway/new') {
+    return { path: pathname, titleKey: 'putawayRule.tabCreate' }
+  }
+  const putawayRuleEdit = pathname.match(/^\/wms\/rules\/putaway\/[^/]+\/edit$/)
+  if (putawayRuleEdit) return { path: pathname, titleKey: 'putawayRule.tabEdit' }
+  const putawayRuleDetail = pathname.match(/^\/wms\/rules\/putaway\/[^/]+$/)
+  if (putawayRuleDetail) return { path: pathname, titleKey: 'putawayRule.tabDetail' }
+
   const inventoryDetail = pathname.match(/^\/wms\/inventory\/(moves|counts)\/[^/]+$/)
   if (inventoryDetail)
-    return { path: pathname, titleKey: inventoryDetail[1] === 'moves' ? 'inventory.move.title' : 'inventory.stocktake.title' }
+    return {
+      path: pathname,
+      titleKey: inventoryDetail[1] === 'moves' ? 'inventory.move.title' : 'inventory.stocktake.title',
+    }
   const warehouseEdit = pathname.match(/^\/wms\/master\/warehouses\/([^/]+)\/edit$/)
   if (warehouseEdit && warehouseEdit[1] !== 'new') {
     return { path: pathname, titleKey: 'masterWarehouse.tabEdit' }
@@ -60,6 +78,15 @@ export function resolvePageTab(pathname: string): PageTab | undefined {
     return { path: pathname, titleKey: 'masterLocation.tabDetail' }
   }
 
+  if (pathname === '/wms/master/containers/new') {
+    return { path: pathname, titleKey: 'container.tabCreate' }
+  }
+
+  const containerEdit = pathname.match(/^\/wms\/master\/containers\/([^/]+)\/edit$/)
+  if (containerEdit) {
+    return { path: pathname, titleKey: 'container.tabEdit' }
+  }
+
   const containerDetail = pathname.match(/^\/wms\/master\/containers\/([^/]+)$/)
   if (containerDetail) {
     return { path: pathname, titleKey: 'container.detailTitle' }
@@ -73,6 +100,11 @@ export function resolvePageTab(pathname: string): PageTab | undefined {
   const carrierDetail = pathname.match(/^\/wms\/master\/carriers\/([^/]+)$/)
   if (carrierDetail && carrierDetail[1] !== 'new') {
     return { path: pathname, titleKey: 'masterCarrier.tabDetail' }
+  }
+
+  const channelDetail = pathname.match(/^\/wms\/master\/channels\/([^/]+)$/)
+  if (channelDetail) {
+    return { path: pathname, titleKey: 'masterChannel.viewTitle' }
   }
 
   const skuEdit = pathname.match(/^\/wms\/master\/skus\/([^/]+)\/([^/]+)\/edit$/)

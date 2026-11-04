@@ -13,10 +13,11 @@
 | 路由 | 建议文件 | 容器 |
 | --- | --- | --- |
 | `/wms/master/channels` | `channel-list-page.tsx` | `PageContainer fill` + 双 `Panel` |
+| `/wms/master/channels/:code` | `channel-detail-page.tsx` | 详情页：`DetailTitle` + `Section`/`Descriptions` + `MasterAuditPanel` |
 
 菜单与路由一致：**基础资料 → 物流渠道**（`config/menu.ts`：`path: '/wms/master/channels'`，`titleKey: 'menu.channels'`）。列表 `PageContainer` 的 `title={t('menu.channels')}`，**勿**另起 `listTitle`。
 
-渠道新增/编辑/查看均为 **`ChannelFormDialog`**（建议 `components/biz/channel-form-dialog.tsx` 或 `pages/wms/master/channel-form-dialog.tsx`），由列表页与承运商详情页挂载。**无** `/channels/:code` 详情路由、**无** `page-tabs.ts` 子路由注册。
+渠道**新增/编辑**用 **`ChannelFormDialog`**（`pages/wms/master/channel-form-dialog.tsx`），由列表页与承运商详情页挂载；**查看走独立详情页** `/wms/master/channels/:code`，`page-tabs.ts` 注册详情页签。
 
 数据范围：全部渠道，四仓共用，不按当前仓库过滤。
 
@@ -51,7 +52,7 @@ PageContainer(title=menu.channels, actions=导出 Mock, 新增)
 
 | 列 | 单元格 | meta |
 | --- | --- | --- |
-| 渠道编码 | `<DocNo>` 或链接样式，`onClick` → `ChannelFormDialog` **`mode=view`** | `pin: 'left'` |
+| 渠道编码 | `<DocNo>` 链接，点击进渠道详情页 `/wms/master/channels/:code` | `pin: 'left'` |
 | 渠道名称 | 文本 | — |
 | 所属物流承运商 | `BizCode` 或编码 + 名称 | 点击 `navigate` → `/wms/master/carriers/:code` |
 | 渠道类型 | 文本 | — |
@@ -59,7 +60,7 @@ PageContainer(title=menu.channels, actions=导出 Mock, 新增)
 | 物流对接方式 | 文本 | — |
 | 操作 | 「编辑」→ `mode=edit`；停用/启用 | `pin: 'right'` |
 
-列设置：可按 TSV「列表展示=是」扩展最后修改时间等。编码列**不**跳转详情路由。
+列设置：可按 TSV「列表展示=是」扩展最后修改时间等。编码列进渠道详情页。
 
 ### 2.4 页头「新增」与 i18n
 
@@ -68,7 +69,7 @@ PageContainer(title=menu.channels, actions=导出 Mock, 新增)
 | `masterChannel.create` | 新增 | 列表页头主按钮文案（与承运商列表新增按钮同级约定） |
 | `masterChannel.createTitle` | 新增物流渠道 | `ChannelFormDialog` **create** 模式标题 |
 | `masterChannel.editTitle` | 编辑物流渠道 | edit 模式标题 |
-| `masterChannel.viewTitle` | 物流渠道详情 | view 模式标题 |
+| `masterChannel.viewTitle` | 物流渠道详情 | 详情页标题 |
 
 | 条件 | 行为 |
 | --- | --- |
@@ -81,7 +82,7 @@ PageContainer(title=menu.channels, actions=导出 Mock, 新增)
 
 统一组件：**`ChannelFormDialog`**（与承运商侧 **`CarrierFormDialog`** 对称命名）。
 
-Props：`mode: 'create' | 'edit' | 'view'`；可选 `defaultCarrierCode`、`channelCode`；`onSaved` 供承运商详情子表刷新。
+Props：`mode: 'create' | 'edit'`；可选 `defaultCarrierCode`、`channelCode`；`onSaved` 供承运商详情子表刷新。
 
 ### 3.1 标题与脚
 
@@ -89,22 +90,21 @@ Props：`mode: 'create' | 'edit' | 'view'`；可选 `defaultCarrierCode`、`chan
 | --- | --- | --- |
 | create | `masterChannel.createTitle`（新增物流渠道） | 取消、保存（primary） |
 | edit | `masterChannel.editTitle` | 取消、保存 |
-| view | `masterChannel.viewTitle` | 关闭 |
 
 ### 3.2 字段
 
 | 字段 | 控件 | 规则 |
 | --- | --- | --- |
 | 所属物流承运商 | `Select` + `FormFieldLabel required` | create 仅列出**启用**承运商；有出库/交接引用时只读 |
-| 渠道编码 | `Input` | create 可录；edit/view `readOnly` |
+| 渠道编码 | `Input` | create 可录；edit `readOnly` |
 | 渠道名称 | `Input` | 必填 |
 | 渠道类型 | `Select` | 快递｜卡派｜自提｜其他 |
-| 使用状态 | **不出现在create/edit**；新建默认`ENABLED`、编辑沿用原值；view只读`StatusBadge` | 启停仅列表或查看入口 |
+| 使用状态 | **不出现在create/edit**；新建默认`ENABLED`、编辑沿用原值 | 启停仅列表或详情页头 |
 | 渠道备注 | `Textarea` | 选填 |
 | 物流对接方式 | `Select` | 必填；Demo 默认「线下交接」 |
 | 外部服务产品代码 | `Input` | 选填；对接方式为 API 预留时展示 helper 文案 |
 
-**view** 模式：上述字段只读；维护信息用 `Descriptions` 或 `MasterAuditPanel`（最后修改人／时间）。
+**详情页**：字段只读，维护信息用 `MasterAuditPanel`（最后修改人／时间）；页头启停与编辑。
 
 ### 3.3 校验与反馈
 
@@ -125,7 +125,7 @@ Props：`mode: 'create' | 'edit' | 'view'`；可选 `defaultCarrierCode`、`chan
 | 入口 | 行为 |
 | --- | --- |
 | 承运商详情「新增渠道」 | `ChannelFormDialog` `mode=create`，`defaultCarrierCode=当前编码` |
-| 子表编码链 | `mode=view` |
+| 子表编码链 | 进渠道详情页 |
 | 子表编辑/停用 | `mode=edit` / 停用确认 |
 
 保存后：从详情打开则 `onSaved` 刷新子表 `DataTable`；从渠道列表打开则刷新列表。Mock 写入 `mock/db.ts`（`createChannelMaster` / `updateChannelMaster`），与列表同源。
@@ -156,6 +156,6 @@ Props：`mode: 'create' | 'edit' | 'view'`；可选 `defaultCarrierCode`、`chan
 - [ ] 菜单 path `/wms/master/channels`；列表标题 `menu.channels`；页头按钮文案「新增」
 - [ ] create 弹窗标题「新增物流渠道」；组件名 `ChannelFormDialog`
 - [ ] 双 Panel + `FilterBar`（6列栅格，5项常显＋操作列，溢出展开）；无 StatusTabs、无勾选、无导入
-- [ ] 编码点击为查看 Dialog；无独立详情路由
+- [ ] 编码点击进渠道详情页 `/wms/master/channels/:code`；新增/编辑仍用 `ChannelFormDialog`
 - [ ] 所属承运商链进入承运商详情；承运商子表复用同一 Dialog
 - [ ] 批量启停/删除不出现

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { PdaButton, PdaListItem, PdaSection } from '@/components/pda/pda-card'
 import { PdaFooter, PdaHeader } from '@/components/pda/pda-header'
 import { ScanInput, type ScanMessage } from '@/components/pda/scan-input'
-import { isWorkContainerUsedOnInbound } from '@/lib/inbound-receipt-container'
 import { cn } from '@/lib/utils'
 import { boxKeyOf } from '@/stores/pda-receive-session'
 import { useDb } from '@/mock/db'
@@ -14,6 +13,7 @@ import type { ReceiveFlow } from './use-receive-flow'
 export function ReceiveContainerStep({ flow }: { flow: ReceiveFlow }) {
   const { t, nav, session, order, orderReceivable } = flow
   const bindContainer = useDb((s) => s.bindContainer)
+  const releaseEmptyContainer = useDb((s) => s.releaseEmptyContainer)
   const operator = useSettings((s) => s.operator)
   const [message, setMessage] = useState<ScanMessage>()
 
@@ -22,8 +22,18 @@ export function ReceiveContainerStep({ flow }: { flow: ReceiveFlow }) {
       nav.replace('order')
       return
     }
-    // 空容器不保留（PDA 收货 PRD §5.1）
-    session.boxes.filter((b) => b.lines.length === 0).forEach((b) => session.dropEmptyBox(b.key))
+    // 空容器不保留（PDA 收货 PRD §5.1），并把扫描时建的空档恢复为空闲
+    session.boxes
+      .filter((b) => b.lines.length === 0)
+      .forEach((b) => {
+        if (b.containerNo && !b.bulkPiece)
+          releaseEmptyContainer({
+            warehouseCode: order.warehouseCode,
+            containerNo: b.containerNo,
+            inboundNo: order.inboundNo,
+          })
+        session.dropEmptyBox(b.key)
+      })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order?.inboundNo, orderReceivable])
 
@@ -31,11 +41,7 @@ export function ReceiveContainerStep({ flow }: { flow: ReceiveFlow }) {
   const boxes = session.boxes.filter((b) => b.lines.length > 0)
   const tail = order.inboundNo.slice(-4)
   const candidates = Array.from({ length: 9 }, (_, i) => `BOX-${tail}-0${i + 1}`)
-    .filter(
-      (c) =>
-        !isWorkContainerUsedOnInbound(flow.receipts, order.inboundNo, c) &&
-        !session.boxes.some((b) => b.key === boxKeyOf(c, false)),
-    )
+    .filter((c) => !session.boxes.some((b) => b.key === boxKeyOf(c, false)))
     .slice(0, 3)
     .map((value) => ({ value }))
 
@@ -46,7 +52,8 @@ export function ReceiveContainerStep({ flow }: { flow: ReceiveFlow }) {
         customerId: order.customerId,
         containerNo,
         operator,
-      terminal: 'PDA',
+        inboundNo: order.inboundNo,
+        terminal: 'PDA',
       })
       if (!bound.ok) {
         setMessage({ tone: 'error', text: t(bound.errorKey, bound.params) })
@@ -66,10 +73,6 @@ export function ReceiveContainerStep({ flow }: { flow: ReceiveFlow }) {
     const kind = flow.classifyNonContainer(containerNo)
     if (kind) {
       setMessage({ tone: 'error', text: t('pdaReceive.notContainer', { kind: t(`pdaReceive.kind.${kind}`) }) })
-      return false
-    }
-    if (isWorkContainerUsedOnInbound(flow.receipts, order.inboundNo, containerNo)) {
-      void flow.notice(t('pdaReceive.blockedTitle'), t('inbound.receive.containerAlreadyUsed', { no: containerNo }))
       return false
     }
     openBox(containerNo, false)

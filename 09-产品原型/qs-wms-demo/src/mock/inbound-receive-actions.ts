@@ -1,5 +1,4 @@
 import { warehouseSerialStocks, serialStockId, updateSerialStocks } from '@/lib/serial-stock'
-import { isWorkContainerUsedOnInbound } from '@/lib/inbound-receipt-container'
 import { lineUnreceivedQty, recomputeInboundOrder, stagingLocationCode } from '@/lib/inbound-derive'
 import { countingStocktake } from '@/lib/inventory-derive'
 import { balanceLog } from '@/lib/inventory-ledger'
@@ -7,8 +6,17 @@ import { isNewSku } from '@/lib/new-sku'
 import { nextDocNo } from '@/lib/doc-no'
 import { containerIdOf } from '@/lib/container-id'
 import { completeExpiryDatePair } from '@/lib/expiry-date'
-import { snapshotPutawayRecommendation, type PutawayLocationContext } from '@/lib/putaway'
-import { receiptContainerIssue, upsertReceivingContainers } from './container-actions'
+import {
+  putawayContainerTypeOf,
+  recommendLocationsForPutawayPlanLines,
+  type PutawayRuleEngineContext,
+} from '@/lib/putaway-rule-engine'
+import {
+  canReceiveAnotherBatch,
+  findContainer,
+  receiptContainerIssue,
+  upsertReceivingContainers,
+} from './container-actions'
 import type {
   ContainerReceiptLineInput,
   InboundException,
@@ -30,6 +38,98 @@ function uid(prefix: string) {
 const sum = (lines: ReceiptRecordLine[], pick: (l: ReceiptRecordLine) => number) =>
   lines.reduce((total, l) => total + pick(l), 0)
 
+const normalizeNo = (value?: string) => value?.trim().toUpperCase() ?? ''
+
+const round = (value: number, digits = 3) => Number(value.toFixed(digits))
+
+/** 容器维护了容量时，收货按件数/毛重/体积硬校验；未维护的维度不限制 */
+function containerCapacityIssue(
+  state: SeedData,
+  customerId: string,
+  warehouseCode: string,
+  containerNo: string,
+  lines: ContainerReceiptLineInput[],
+): { errorKey: string; params: Record<string, string | number> } | undefined {
+  const container = findContainer(state.containers ?? [], warehouseCode, containerNo)
+  if (!container) return undefined
+  if (container.maxPieces == null && container.maxWeightKg == null && container.maxVolumeM3 == null) return undefined
+
+  let pieces = 0
+  let weightKg = 0
+  let volumeM3 = 0
+  const addSkuQty = (skuCode: string, qty: number) => {
+    const master = state.skuMasters.find(
+      (candidate) => candidate.customerId === customerId && candidate.code === skuCode,
+    )
+    pieces += qty
+    weightKg += qty * (master?.grossWeightKg ?? 0)
+    volumeM3 +=
+      qty * (((master?.lengthCm ?? 0) * (master?.widthCm ?? 0) * (master?.heightCm ?? 0)) / 1_000_000)
+  }
+  /** 同一容器继续收新批次时，已有暂存数量也占容量 */
+  state.inventory
+    .filter(
+      (row) =>
+        row.containerId === containerIdOf(warehouseCode, containerNo) &&
+        row.onHandQty > 0,
+    )
+    .forEach((row) => addSkuQty(row.skuCode, row.onHandQty))
+  for (const line of lines) {
+    addSkuQty(line.skuCode, line.goodQty + line.defectQty + (line.rejectedQty ?? 0))
+  }
+
+  const exceeded: string[] = []
+  if (container.maxPieces != null && pieces > container.maxPieces)
+    exceeded.push(`件数 ${pieces} > ${container.maxPieces}`)
+  if (container.maxWeightKg != null && weightKg > container.maxWeightKg)
+    exceeded.push(`毛重 ${round(weightKg)}kg > ${container.maxWeightKg}kg`)
+  if (container.maxVolumeM3 != null && volumeM3 > container.maxVolumeM3)
+    exceeded.push(`体积 ${round(volumeM3)}m³ > ${container.maxVolumeM3}m³`)
+  if (exceeded.length === 0) return undefined
+  return {
+    errorKey: 'inbound.receive.containerOverCapacity',
+    params: { no: containerNo, detail: exceeded.join('；') },
+  }
+}
+
+function applyRuleRecommendations(
+  order: PutawayOrder,
+  planLines: PutawayPlanLine[],
+  input: {
+    docType: 'NORMAL_INBOUND' | 'TRANSFER_INBOUND'
+    engineContext: PutawayRuleEngineContext
+  },
+): PutawayPlanLine[] {
+  const results = recommendLocationsForPutawayPlanLines(
+    {
+      warehouseCode: order.warehouseCode,
+      customerId: order.customerId,
+      docType: input.docType,
+      containerType: putawayContainerTypeOf(order, input.engineContext.containers),
+      lines: planLines.map((line) => ({
+        lineKey: String(line.lineNo),
+        skuCode: line.skuCode,
+        qualityType: order.qualityType,
+        batchNo: line.batchNo,
+      })),
+    },
+    input.engineContext,
+  )
+  const byKey = new Map(results.map((result) => [result.lineKey, result]))
+  return planLines.map((line) => {
+    const result = byKey.get(String(line.lineNo))
+    if (!result) return line
+    return {
+      ...line,
+      suggestedLocationCode: result.locationCode,
+      matchedRuleCode: result.ruleCode,
+      matchedRuleLineId: result.ruleLineId,
+      matchedRuleSummary:
+        result.ruleCode && result.ruleLineId ? `${result.ruleCode} · ${result.ruleLineId}` : undefined,
+    }
+  })
+}
+
 function appendPutawayPlan(
   orders: PutawayOrder[],
   input: {
@@ -47,8 +147,8 @@ function appendPutawayPlan(
     batchNo?: string
     productionDate?: string
     expiryDate?: string
-    putawayRecommendTiming?: import('@/types/wms').PutawayRecommendTiming
-    recommendationContext: Omit<PutawayLocationContext, 'putawayOrders'>
+    docType: 'NORMAL_INBOUND' | 'TRANSFER_INBOUND'
+    engineContext: PutawayRuleEngineContext
     ts: string
   },
 ): PutawayOrder[] {
@@ -73,8 +173,6 @@ function appendPutawayPlan(
   }
   if (idx >= 0) {
     const po = orders[idx]
-    const timing = po.putawayRecommendTiming ?? input.putawayRecommendTiming
-    const baseOrder = { ...po, putawayRecommendTiming: timing }
     const planLines = [...po.planLines]
     /** 同SKU不同批次各占一行，不能按商品合并 */
     const lineIdx = planLines.findIndex(
@@ -87,45 +185,37 @@ function appendPutawayPlan(
     if (lineIdx >= 0) {
       planLines[lineIdx] = { ...planLines[lineIdx], planQty: planLines[lineIdx].planQty + input.qty }
     } else {
-      const nextLine: PutawayPlanLine = { ...planLine, lineNo: planLines.length + 1 }
-      planLines.push(
-        snapshotPutawayRecommendation(baseOrder, nextLine, {
-          ...input.recommendationContext,
-          putawayOrders: orders,
-        }),
-      )
+      planLines.push({ ...planLine, lineNo: planLines.length + 1 })
     }
     const next = [...orders]
-    next[idx] = { ...baseOrder, planLines, receiptNo: input.receiptNo }
+    next[idx] = {
+      ...po,
+      planLines: applyRuleRecommendations(po, planLines, input),
+      receiptNo: input.receiptNo,
+    }
     return next
   }
   const created: PutawayOrder = {
-      putawayNo: nextDocNo(
-        'PA',
-        orders.map((o) => o.putawayNo),
-        input.ts,
-      ),
-      sourceType: 'INBOUND',
-      sourceNo: input.inboundNo,
-      warehouseCode: input.warehouseCode,
-      customerId: input.customerId,
-      receiptNo: input.receiptNo,
-      stagingLocationCode: input.stagingLocationCode,
-      putawayRecommendTiming: input.putawayRecommendTiming,
-      containerNo: input.containerNo,
-      containerId: input.containerId,
-      qualityType: input.qualityType,
-      status: 'PENDING',
-      planLines: [{ ...planLine, lineNo: 1 }],
-      actualLines: [],
-      createdAt: input.ts,
-    }
-  created.planLines = created.planLines.map((line) =>
-    snapshotPutawayRecommendation(created, line, {
-      ...input.recommendationContext,
-      putawayOrders: orders,
-    }),
-  )
+    putawayNo: nextDocNo(
+      'PA',
+      orders.map((o) => o.putawayNo),
+      input.ts,
+    ),
+    sourceType: 'INBOUND',
+    sourceNo: input.inboundNo,
+    warehouseCode: input.warehouseCode,
+    customerId: input.customerId,
+    receiptNo: input.receiptNo,
+    stagingLocationCode: input.stagingLocationCode,
+    containerNo: input.containerNo,
+    containerId: input.containerId,
+    qualityType: input.qualityType,
+    status: 'PENDING',
+    planLines: [{ ...planLine, lineNo: 1 }],
+    actualLines: [],
+    createdAt: input.ts,
+  }
+  created.planLines = applyRuleRecommendations(created, created.planLines, input)
   return [...orders, created]
 }
 
@@ -159,12 +249,24 @@ export function applyReceipt(
     const key = c.containerNo?.toUpperCase() ?? '__BULK__'
     if (seen.has(key)) return { ok: false, errorKey: 'inbound.receive.containerDuplicated' }
     seen.add(key)
-    if (c.containerNo && isWorkContainerUsedOnInbound(state.receiptRecords ?? [], inboundNo, c.containerNo)) {
-      return { ok: false, errorKey: 'inbound.receive.containerAlreadyUsedNo' }
-    }
     if (c.containerNo) {
-      const issue = receiptContainerIssue(state.containers ?? [], order.warehouseCode, order.customerId, c.containerNo)
+      const allowPutawaying = canReceiveAnotherBatch(state, {
+        warehouseCode: order.warehouseCode,
+        containerNo: c.containerNo,
+        inboundNo,
+      })
+      const issue = receiptContainerIssue(state.containers ?? [], order.warehouseCode, order.customerId, c.containerNo, {
+        allowPutawaying,
+      })
       if (issue) return { ok: false, errorKey: issue }
+      const capacity = containerCapacityIssue(
+        state,
+        order.customerId,
+        order.warehouseCode,
+        c.containerNo,
+        c.lines,
+      )
+      if (capacity) return { ok: false, ...capacity }
     }
   }
 
@@ -176,6 +278,7 @@ export function applyReceipt(
       .map(serialStockId),
   )
   const submittedSerials = new Set<string>()
+  const submittedLineKeys = new Set<string>()
   for (const c of containers) {
     for (const line of c.lines) {
       if (countingStocktake(state.inventoryCounts, order.warehouseCode, order.customerId, line.skuCode))
@@ -193,13 +296,62 @@ export function applyReceipt(
       if (rejectedQty > 0 && !line.rejectReason) return { ok: false, errorKey: 'inbound.receive.rejectReasonRequired' }
 
       const master = state.skuMasters.find((m) => m.customerId === order.customerId && m.code === line.skuCode)
-      if (master?.batchEnabled && !line.batchNo?.trim()) return { ok: false, errorKey: 'inbound.receive.batchRequired' }
-      if (master?.expiryEnabled) {
+      /** 只拒收的行不进库存，不采集批次与效期（收到的批次身份只认良品、不良品） */
+      const rejectOnly = line.goodQty + line.defectQty === 0
+      if (rejectOnly) {
+        line.batchNo = undefined
+        line.productionDate = undefined
+        line.expiryDate = undefined
+      }
+      if (!rejectOnly && master?.batchEnabled && !line.batchNo?.trim())
+        return { ok: false, errorKey: 'inbound.receive.batchRequired' }
+      if (!rejectOnly && master?.expiryEnabled) {
         const dates = completeExpiryDatePair(line, master.shelfLifeDays)
         if (!dates) return { ok: false, errorKey: 'inbound.receive.expiryDateOrProductionRequired' }
-        if (dates.productionDate! > dates.expiryDate!) return { ok: false, errorKey: 'inbound.receive.dateOrderInvalid' }
+        if (dates.productionDate! > dates.expiryDate!)
+          return { ok: false, errorKey: 'inbound.receive.dateOrderInvalid' }
         line.productionDate = dates.productionDate
         line.expiryDate = dates.expiryDate
+      }
+      /**
+       * 同一容器可以继续收不同批次，但同一批次不能重复提交。
+       * 非批次商品的批次/效期都为空，等价于同一容器同一 SKU 不能重复收货。
+       */
+      if (c.containerNo && !rejectOnly) {
+        const lineKey = [
+          normalizeNo(c.containerNo),
+          line.skuCode,
+          line.batchNo?.trim() ?? '',
+          ...(master?.batchEnabled ? [] : [line.productionDate ?? '', line.expiryDate ?? '']),
+        ].join('::')
+        if (submittedLineKeys.has(lineKey)) {
+          return {
+            ok: false,
+            errorKey: 'inbound.receive.containerBatchReceived',
+            params: { no: c.containerNo, sku: line.skuCode, batch: line.batchNo?.trim() || '-' },
+          }
+        }
+        submittedLineKeys.add(lineKey)
+        const duplicate = (state.receiptRecords ?? []).some(
+          (record) =>
+            record.inboundNo === inboundNo &&
+            record.lines.some(
+              (received) =>
+                normalizeNo(received.containerNo) === normalizeNo(c.containerNo) &&
+                received.skuCode === line.skuCode &&
+                (received.batchNo?.trim() ?? '') === (line.batchNo?.trim() ?? '') &&
+                (master?.batchEnabled ||
+                  ((received.productionDate ?? '') === (line.productionDate ?? '') &&
+                    (received.expiryDate ?? '') === (line.expiryDate ?? ''))),
+            ),
+        )
+        if (duplicate) {
+          return {
+            ok: false,
+            errorKey: 'inbound.receive.containerBatchReceived',
+            params: { no: c.containerNo, sku: line.skuCode, batch: line.batchNo?.trim() || '-' },
+          }
+        }
       }
       const goodSerials = (line.goodSerialNos ?? []).map((sn) => sn.trim().toUpperCase()).filter(Boolean)
       const defectSerials = (line.defectSerialNos ?? []).map((sn) => sn.trim().toUpperCase()).filter(Boolean)
@@ -309,6 +461,26 @@ export function applyReceipt(
   let putawayOrders: PutawayOrder[] = state.putawayOrders ?? []
   const inventory = [...state.inventory]
   const inventoryLogs: InventoryLog[] = [...state.inventoryLogs]
+  /** 先建档/更新本批容器，规则按容器类型筛选时才能读到本次新扫入的档案 */
+  const receivableContainerNos = new Set(
+    containers
+      .filter((c) => c.lines.some((line) => line.goodQty + line.defectQty > 0))
+      .map((c) => c.containerNo?.trim().toUpperCase())
+      .filter((no): no is string => Boolean(no)),
+  )
+  const nextContainers = upsertReceivingContainers(state.containers ?? [], {
+    warehouseCode: order.warehouseCode,
+    customerId: order.customerId,
+    containerNos: containers.map((c) => c.containerNo).filter((no): no is string => Boolean(no)),
+    operator,
+    at: ts,
+  }).map((container) =>
+    /** 只拒收的容器没有可上架内容：直接释放，避免停在上架中且没有上架单可提交 */
+    receivableContainerNos.has(container.containerNo.trim().toUpperCase())
+      ? container
+      : { ...container, status: 'RELEASED' as const, currentLocationCode: undefined },
+  )
+  const docType = order.bizType === 'TRANSFER' ? ('TRANSFER_INBOUND' as const) : ('NORMAL_INBOUND' as const)
 
   /** 收货确认按品质记入收货暂存库位，返回变化后的库存明细行，用来写流水 */
   const upsertStagingStock = (
@@ -421,12 +593,18 @@ export function applyReceipt(
       batchNo: line.batchNo,
       productionDate: line.productionDate,
       expiryDate: line.expiryDate,
-      putawayRecommendTiming: state.customerMasters.find((m) => m.id === order.customerId)?.putawayRecommendTiming,
-      recommendationContext: {
+      docType,
+      engineContext: {
+        putawayRules: state.putawayRules,
         locations: state.locations,
         inventory,
         locationMasters: state.locationMasters,
+        zoneMasters: state.zoneMasters,
         skuMasters: state.skuMasters,
+        putawayOrders,
+        containers: nextContainers,
+        inbounds: state.inbounds,
+        inventoryCounts: state.inventoryCounts,
       },
       ts,
     }
@@ -434,13 +612,6 @@ export function applyReceipt(
     putawayOrders = appendPutawayPlan(putawayOrders, { ...plan, qualityType: 'DEFECTIVE', qty: line.defectQty })
   }
 
-  const nextContainers = upsertReceivingContainers(state.containers ?? [], {
-    warehouseCode: order.warehouseCode,
-    customerId: order.customerId,
-    containerNos: containers.map((c) => c.containerNo).filter((no): no is string => Boolean(no)),
-    operator,
-    at: ts,
-  })
   return {
     ok: true,
     patch: {

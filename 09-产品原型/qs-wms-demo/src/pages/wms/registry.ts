@@ -7,10 +7,7 @@ export const wmsPageRegistry: Record<string, ComponentType> = {
   '/wms/outbound/waves': lazyPage(() => import('./outbound/wave-list-page'), 'OutboundWaveListPage'),
   '/wms/outbound/pick-tasks': lazyPage(() => import('./outbound/pick-task-list-page'), 'OutboundPickTaskListPage'),
   '/wms/outbound/return-putaway': lazyPage(() => import('./outbound/putback-list-page'), 'OutboundPutbackListPage'),
-  '/wms/outbound/verify-station': lazyPage(
-    () => import('./outbound/verify-station-page'),
-    'OutboundVerifyStationPage',
-  ),
+  '/wms/outbound/verify-station': lazyPage(() => import('./outbound/verify-station-page'), 'OutboundVerifyStationPage'),
   '/wms/returns/orders': lazyPage(() => import('./returns/return-list-page'), 'ReturnListPage'),
   '/wms/system/logs': lazyPage(() => import('./system/operation-log-page'), 'OperationLogPage'),
   '/wms/system/instructions-results': lazyPage(
@@ -33,4 +30,8 @@ export const wmsPageRegistry: Record<string, ComponentType> = {
   '/wms/master/channels': lazyPage(() => import('./master/channel-list-page'), 'ChannelListPage'),
   '/wms/master/customers': lazyPage(() => import('./master/customer-list-page'), 'CustomerListPage'),
   '/wms/master/skus': lazyPage(() => import('./master/sku-list-page'), 'SkuListPage'),
+  '/wms/rules/putaway': lazyPage(() => import('./rules/putaway-rule-list-page'), 'PutawayRuleListPage'),
+  '/wms/rules/turnover': lazyPage(() => import('./rules/rule-under-construction-page'), 'TurnoverRulePage'),
+  '/wms/rules/wave': lazyPage(() => import('./rules/rule-under-construction-page'), 'WaveRulePage'),
+  '/wms/rules/replenishment': lazyPage(() => import('./rules/rule-under-construction-page'), 'ReplenishmentRulePage'),
 }

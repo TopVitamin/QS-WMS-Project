@@ -30,8 +30,28 @@ export function usePutawayPlanColumns() {
         cell: ({ getValue }) => sku(getValue())?.name ?? getValue(),
       }),
       col.accessor('batchNo', { header: t('putaway.batchNo'), cell: ({ getValue }) => getValue() || <Empty /> }),
-      col.accessor('productionDate', { header: t('putaway.productionDate'), cell: ({ getValue }) => getValue() || <Empty /> }),
+      col.accessor('productionDate', {
+        header: t('putaway.productionDate'),
+        cell: ({ getValue }) => getValue() || <Empty />,
+      }),
       col.accessor('expiryDate', { header: t('putaway.expiryDate'), cell: ({ getValue }) => getValue() || <Empty /> }),
+      col.accessor('suggestedLocationCode', {
+        header: t('putaway.recommendedLocation'),
+        cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
+      }),
+      col.display({
+        id: 'matchedRule',
+        header: t('putaway.matchedRule'),
+        cell: ({ row }) => {
+          const line = row.original
+          if (!line.matchedRuleCode) return <Empty />
+          return (
+            <span className="whitespace-nowrap text-xs text-muted-foreground">
+              {line.matchedRuleCode} · {line.matchedRuleLineId}
+            </span>
+          )
+        },
+      }),
       col.accessor('planQty', {
         header: t('putaway.planQty'),
         meta: { align: 'right' },

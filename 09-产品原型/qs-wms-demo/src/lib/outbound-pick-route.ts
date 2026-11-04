@@ -10,7 +10,8 @@ import type { LocationMaster } from '@/types/wms'
 /** 库位按路径顺序排：同一巷道按编号自然顺序（A-01-02 排在 A-01-10 前） */
 export const compareLocation = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true })
 
-function comparePickLocation(
+/** 按拣货顺序排库位：都有拣货顺序时小的在前，有的排在没有的前面，都没有按库位编码（分配和拣货路线共用） */
+export function comparePickLocation(
   a: string,
   b: string,
   locationMasters: LocationMaster[] = [],

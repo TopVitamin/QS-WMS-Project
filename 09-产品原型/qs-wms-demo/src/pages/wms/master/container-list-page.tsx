@@ -2,7 +2,7 @@ import { emptyFilters, match, type Filters } from '@/lib/container-list-match'
 import { Download, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { BizCode, CodeName, DateTime, DocNo, Empty } from '@/components/biz/display'
@@ -18,7 +18,7 @@ import { containerContents, containerSummary } from '@/lib/container-derive'
 import { useDb, useLookups } from '@/mock/db'
 import { useCurrentWarehouse } from '@/stores/settings'
 import type { ContainerMaster, ContainerStatus, ContainerType } from '@/types/wms'
-import { ContainerFormDialog, ContainerStatusDialog } from './container-dialogs'
+import { ContainerStatusDialog } from './container-dialogs'
 
 const TYPES: ContainerType[] = ['CARTON', 'PALLET', 'BAG', 'CAGE', 'PACKAGE']
 const STATUSES: ContainerStatus[] = [
@@ -43,7 +43,6 @@ export function ContainerListPage() {
   const [filters, setFilters] = useState<Filters>(emptyFilters)
   const [draft, setDraft] = useState<Filters>(emptyFilters)
   const [statusContainer, setStatusContainer] = useState<ContainerMaster>()
-  const [createOpen, setCreateOpen] = useState(false)
 
   const rows = useMemo(
     () =>
@@ -146,9 +145,11 @@ export function ContainerListPage() {
       title={t('menu.containers')}
       actions={
         <>
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus data-icon="inline-start" />
-            {t('container.create')}
+          <Button asChild>
+            <Link to="/wms/master/containers/new">
+              <Plus data-icon="inline-start" />
+              {t('container.create')}
+            </Link>
           </Button>
           <Button variant="outline" onClick={() => toast.info(t('container.exportMock'))}>
             <Download data-icon="inline-start" />
@@ -224,11 +225,6 @@ export function ContainerListPage() {
       {statusContainer && (
         <ContainerStatusDialog container={statusContainer} onClose={() => setStatusContainer(undefined)} />
       )}
-      <ContainerFormDialog
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        onCreated={(no) => navigate(`/wms/master/containers/${no}?wh=${warehouse.code}`)}
-      />
     </PageContainer>
   )
 }

@@ -190,3 +190,22 @@ export function createEmptyLocationForm(warehouseCode = '', zoneCode = ''): Loca
     updatedBy: '',
   }
 }
+
+/** 库位混放批次的取值：跟随库区，或库位单独允许／不允许 */
+export type LocationMixedLotMode = 'FOLLOW' | 'ALLOW' | 'DENY'
+
+export function mixedLotModeOf(allowMixedLot: boolean | undefined): LocationMixedLotMode {
+  return allowMixedLot === undefined ? 'FOLLOW' : allowMixedLot ? 'ALLOW' : 'DENY'
+}
+
+export function allowMixedLotOfMode(mode: LocationMixedLotMode): boolean | undefined {
+  return mode === 'FOLLOW' ? undefined : mode === 'ALLOW'
+}
+
+/** 库位实际是否允许同 SKU 混放批次：库位单独设了以库位为准，否则跟随所属库区（默认不允许） */
+export function effectiveAllowMixedLot(
+  location: Pick<LocationMaster, 'allowMixedLot'> | undefined,
+  zone: { allowMixedLot?: boolean } | undefined,
+): boolean {
+  return (location?.allowMixedLot ?? zone?.allowMixedLot) === true
+}

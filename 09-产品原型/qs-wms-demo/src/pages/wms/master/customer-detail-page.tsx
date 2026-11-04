@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useParams, useSearchParams } from 'react-router'
+import { Navigate, Link, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { BizCode, DateTime, Empty } from '@/components/biz/display'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
@@ -17,13 +17,11 @@ import {
   customerDetailPath,
   formatCustomerFullAddress,
   OWNER_TYPE_I18N,
-  PUTAWAY_RECOMMEND_I18N,
   validateCustomerMasterForm,
   type CustomerMasterFormErrors,
 } from '@/lib/customer-master'
 import { countryLabelKey } from '@/lib/warehouse-master'
 import { useDb } from '@/mock/db'
-import type { PutawayRecommendTiming } from '@/types/wms'
 import { CustomerFormFields } from './customer-form-fields'
 
 /** 货主详情：按货主 PRD，查看与编辑同路由（`?edit=1`），本期无新增页与独立编辑路由 */
@@ -68,7 +66,6 @@ export function CustomerDetailPage() {
     const res = updateCustomerMaster(code, {
       name: form.name.trim(),
       remark: form.remark,
-      putawayRecommendTiming: form.putawayRecommendTiming,
       countryCode: form.countryCode,
       state: form.state,
       city: form.city,
@@ -108,7 +105,9 @@ export function CustomerDetailPage() {
       actions={
         editing ? (
           <>
-            <Button variant="outline" onClick={() => leave(customerDetailPath(code), dirty)}>{t('common.cancel')}</Button>
+            <Button variant="outline" onClick={() => leave(customerDetailPath(code), dirty)}>
+              {t('common.cancel')}
+            </Button>
             <Button onClick={onSave}>{t('common.save')}</Button>
           </>
         ) : (
@@ -128,13 +127,19 @@ export function CustomerDetailPage() {
         <>
           <Section title={t('masterCustomer.sectionBasic')}>
             <Descriptions columns={4}>
-              <DescriptionItem label={t('masterCustomer.code')}><BizCode>{customer.code}</BizCode></DescriptionItem>
-              <DescriptionItem label={t('masterCustomer.name')}>{customer.name}</DescriptionItem>
-              <DescriptionItem label={t('masterCustomer.ownerType')}>{t(OWNER_TYPE_I18N[customer.ownerType])}</DescriptionItem>
-              <DescriptionItem label={t('masterCustomer.putawayRecommendTiming')}>
-                {t(PUTAWAY_RECOMMEND_I18N[customer.putawayRecommendTiming as PutawayRecommendTiming])}
+              <DescriptionItem label={t('masterCustomer.code')}>
+                <BizCode>{customer.code}</BizCode>
               </DescriptionItem>
-              <DescriptionItem label={t('masterCustomer.remark')} className="col-span-full xl:col-span-3">
+              <DescriptionItem label={t('masterCustomer.name')}>{customer.name}</DescriptionItem>
+              <DescriptionItem label={t('masterCustomer.ownerType')}>
+                {t(OWNER_TYPE_I18N[customer.ownerType])}
+              </DescriptionItem>
+              <DescriptionItem label={t('masterCustomer.putawayRuleConfig')}>
+                <Link to="/wms/rules/putaway" className="text-primary hover:underline">
+                  {t('masterCustomer.putawayRuleConfigHint')}
+                </Link>
+              </DescriptionItem>
+              <DescriptionItem label={t('masterCustomer.remark')} className="col-span-full">
                 {customer.remark || <Empty />}
               </DescriptionItem>
             </Descriptions>
@@ -160,9 +165,15 @@ export function CustomerDetailPage() {
           </Section>
           <Section title={t('masterCustomer.sectionContact')}>
             <Descriptions columns={4}>
-              <DescriptionItem label={t('masterCustomer.contactName')}>{customer.contactName || <Empty />}</DescriptionItem>
-              <DescriptionItem label={t('masterCustomer.contactPhone')}>{customer.contactPhone || <Empty />}</DescriptionItem>
-              <DescriptionItem label={t('masterCustomer.contactEmail')}>{customer.contactEmail || <Empty />}</DescriptionItem>
+              <DescriptionItem label={t('masterCustomer.contactName')}>
+                {customer.contactName || <Empty />}
+              </DescriptionItem>
+              <DescriptionItem label={t('masterCustomer.contactPhone')}>
+                {customer.contactPhone || <Empty />}
+              </DescriptionItem>
+              <DescriptionItem label={t('masterCustomer.contactEmail')}>
+                {customer.contactEmail || <Empty />}
+              </DescriptionItem>
             </Descriptions>
           </Section>
           <MasterAuditPanel scope="masterCustomer" updatedBy={customer.updatedBy} updatedAt={customer.updatedAt} />

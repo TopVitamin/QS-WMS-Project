@@ -6,7 +6,7 @@ export interface InboundReceiveDraft {
   goodQty: number
   defectQty: number
   rejectReason?: string
-  /** 启用批次/效期时按行采集；同一容器同一 SKU 多批次暂按多次收货处理 */
+  /** 启用批次/效期时按批次行采集：同一容器同一 SKU 每批一行，只拒收的行不采集 */
   batchNo?: string
   productionDate?: string
   expiryDate?: string
@@ -135,4 +135,60 @@ export function validateInboundReceiveDraft(draft: InboundReceiveDraft, remainPl
   if (receivedQty === 0 && (goodQty > 0 || defectQty > 0)) return 'inbound.receive.qualitySumInvalid'
   if (rejectedQty > 0 && !draft.rejectReason) return 'inbound.receive.rejectReasonRequired'
   return null
+}
+
+/** 商品追溯配置里和收货批次行有关的部分 */
+export interface ReceiveTraceConfig {
+  batchEnabled?: boolean
+  expiryEnabled?: boolean
+}
+
+/** 启用批次或效期的商品：同一容器可录多条批次行（入库单主 PRD R16） */
+export function isBatchTracked(config: ReceiveTraceConfig | undefined): boolean {
+  return Boolean(config?.batchEnabled || config?.expiryEnabled)
+}
+
+/**
+ * 批次行的库存身份：启用批次看批次号，只启用效期看生产日期＋失效日期。
+ * 只拒收的行不进库存，没有批次身份，返回 undefined。
+ */
+export function receiveBatchIdentity(
+  draft: Pick<InboundReceiveDraft, 'goodQty' | 'defectQty' | 'batchNo' | 'productionDate' | 'expiryDate'>,
+  config: ReceiveTraceConfig | undefined,
+): string | undefined {
+  if (!isBatchTracked(config) || draft.goodQty + draft.defectQty === 0) return undefined
+  if (config?.batchEnabled) return draft.batchNo?.trim() || undefined
+  if (!draft.productionDate && !draft.expiryDate) return undefined
+  return `${draft.productionDate ?? ''}~${draft.expiryDate ?? ''}`
+}
+
+/** 同一容器同一商品里批次身份重复的第二行下标；没有重复返回 -1 */
+export function duplicateBatchRow(
+  rows: Array<Pick<InboundReceiveDraft, 'goodQty' | 'defectQty' | 'batchNo' | 'productionDate' | 'expiryDate'>>,
+  config: ReceiveTraceConfig | undefined,
+): number {
+  const seen = new Set<string>()
+  for (let i = 0; i < rows.length; i++) {
+    const id = receiveBatchIdentity(rows[i], config)
+    if (!id) continue
+    if (seen.has(id)) return i
+    seen.add(id)
+  }
+  return -1
+}
+
+/** 批次行的简短标签：批次号，或只启用效期时的失效日期；还没填时返回 undefined */
+export function receiveBatchLabel(
+  draft: Pick<InboundReceiveDraft, 'batchNo' | 'expiryDate'>,
+  config: ReceiveTraceConfig | undefined,
+): string | undefined {
+  if (config?.batchEnabled) return draft.batchNo?.trim() || undefined
+  if (config?.expiryEnabled) return draft.expiryDate || undefined
+  return undefined
+}
+
+/** 只拒收的行不进库存，提交前去掉误填的批次与效期 */
+export function stripRejectOnlyTrace<T extends InboundReceiveDraft>(draft: T): T {
+  if (draft.goodQty + draft.defectQty > 0) return draft
+  return { ...draft, batchNo: undefined, productionDate: undefined, expiryDate: undefined }
 }

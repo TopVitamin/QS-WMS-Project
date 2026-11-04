@@ -1,4 +1,5 @@
 import { containerDisableBlockers } from '@/lib/container-derive'
+import { stagingLocationCode } from '@/lib/inbound-derive'
 import type { ContainerMaster, ContainerStatus, ContainerType, ContainerSource } from '@/types/wms'
 import type { PutawayOrder } from '@/types/inbound'
 import type { SeedData } from './seed'
@@ -42,12 +43,20 @@ export function receiptContainerIssue(
   warehouseCode: string,
   customerId: string,
   containerNo: string,
+  options: { allowPutawaying?: boolean } = {},
 ): string | undefined {
   const found = findContainer(containers, warehouseCode, containerNo)
   if (!found) return undefined
   if (found.status === 'DISABLED') return 'container.error.disabled'
   if (found.customerId !== customerId) return 'container.error.ownerMismatch'
-  if (!['IDLE', 'RECEIVING'].includes(found.status)) return 'container.error.busy'
+  /**
+   * 已释放是非终态：内容拆散或不再保持整箱后可再次绑定收货（容器资料主PRD §6）。
+   * 上架中容器只有在同单仍有未完成上架、且货物仍在收货暂存时才允许继续收新批次；
+   * 已经有目标库位库存的容器不再接收，避免把已上架批次和新批次混在一起。
+   */
+  const allowed: ContainerMaster['status'][] = ['IDLE', 'RECEIVING', 'RELEASED']
+  if (options.allowPutawaying) allowed.push('PUTAWAYING')
+  if (!allowed.includes(found.status)) return 'container.error.busy'
   return undefined
 }
 
@@ -177,17 +186,54 @@ export function bindOutboundContainers(
   return next
 }
 
+/** 同单已有上架中订单的容器，只有在货物仍全在收货暂存时才允许继续收新批次 */
+export function canReceiveAnotherBatch(
+  state: SeedData,
+  input: { warehouseCode: string; containerNo: string; inboundNo?: string },
+): boolean {
+  const containerId = containerIdOf(input.warehouseCode, input.containerNo)
+  if (!containerId || !input.inboundNo) return false
+  const hasOpenPutaway = (state.putawayOrders ?? []).some(
+    (order) =>
+      order.sourceType === 'INBOUND' &&
+      order.sourceNo === input.inboundNo &&
+      (order.containerId ?? containerIdOf(order.warehouseCode, order.containerNo)) === containerId &&
+      order.status !== 'COMPLETED',
+  )
+  if (!hasOpenPutaway) return false
+  const staging = state.warehouseMasters.find((warehouse) => warehouse.code === input.warehouseCode)?.receivingStagingLocation
+  const stagingCode = stagingLocationCode(state.locations, input.warehouseCode, staging)
+  return !state.inventory.some(
+    (row) =>
+      row.containerId === containerId && row.onHandQty > 0 && row.locationCode.toUpperCase() !== stagingCode.toUpperCase(),
+  )
+}
+
 export function bindContainerAction(
   state: SeedData,
-  input: { warehouseCode: string; customerId: string; containerNo: string; operator: string },
+  input: {
+    warehouseCode: string
+    customerId: string
+    containerNo: string
+    operator: string
+    /** 同一容器分批收不同批次时传入，用来确认同单仍有未完成上架 */
+    inboundNo?: string
+  },
   _operator: string,
 ): ActionResult & { patch?: Partial<SeedData> } {
   const containerNo = input.containerNo.trim()
   if (!containerNo) return { ok: false, errorKey: 'container.error.noRequired' }
-  const issue = receiptContainerIssue(state.containers ?? [], input.warehouseCode, input.customerId, containerNo)
+  const allowPutawaying = canReceiveAnotherBatch(state, {
+    warehouseCode: input.warehouseCode,
+    containerNo,
+    inboundNo: input.inboundNo,
+  })
+  const issue = receiptContainerIssue(state.containers ?? [], input.warehouseCode, input.customerId, containerNo, {
+    allowPutawaying,
+  })
   if (issue) return { ok: false, errorKey: issue }
   const existing = findContainer(state.containers ?? [], input.warehouseCode, containerNo)
-  if (existing && !['IDLE', 'RECEIVING'].includes(existing.status)) {
+  if (existing && !['IDLE', 'RECEIVING', 'RELEASED', ...(allowPutawaying ? ['PUTAWAYING' as const] : [])].includes(existing.status)) {
     return { ok: false, errorKey: 'container.error.busy' }
   }
   const at = new Date().toISOString()
@@ -202,6 +248,40 @@ export function bindContainerAction(
         at,
         status: 'RECEIVING',
       }),
+    },
+  }
+}
+
+/** 扫描后放弃、未形成收货记录的空容器回到空闲，避免容器列表积累“收货中”空档 */
+export function releaseEmptyContainerAction(
+  state: SeedData,
+  input: { warehouseCode: string; containerNo: string; inboundNo?: string },
+  operator: string,
+): ActionResult & { patch?: Partial<SeedData> } {
+  const container = findContainer(state.containers ?? [], input.warehouseCode, input.containerNo)
+  if (!container || container.status !== 'RECEIVING') return { ok: true }
+  const containerId = containerIdOf(container.warehouseCode, container.containerNo)
+  const hasStock = state.inventory.some((row) => row.containerId === containerId && row.onHandQty > 0)
+  const hasOpenPutaway = (state.putawayOrders ?? []).some(
+    (order) =>
+      (order.containerId ?? containerIdOf(order.warehouseCode, order.containerNo)) === containerId &&
+      order.status !== 'COMPLETED',
+  )
+  const hasReceipt = (state.receiptRecords ?? []).some(
+    (record) =>
+      (!input.inboundNo || record.inboundNo === input.inboundNo) &&
+      record.lines.some((line) => line.containerNo?.trim().toUpperCase() === container.containerNo.trim().toUpperCase()),
+  )
+  if (hasStock || hasOpenPutaway || hasReceipt) return { ok: false, errorKey: 'container.error.busy' }
+  const at = new Date().toISOString()
+  return {
+    ok: true,
+    patch: {
+      containers: state.containers.map((candidate) =>
+        candidate.warehouseCode === container.warehouseCode && candidate.containerNo === container.containerNo
+          ? { ...candidate, status: 'IDLE', currentLocationCode: undefined, updatedAt: at, updatedBy: operator }
+          : candidate,
+      ),
     },
   }
 }

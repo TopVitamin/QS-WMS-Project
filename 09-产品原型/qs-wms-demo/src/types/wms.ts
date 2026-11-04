@@ -60,9 +60,6 @@ export interface Customer {
 
 export type CustomerOwnerType = 'SELF' | 'EXTERNAL'
 
-/** 上架库位推荐时机（货主作业控制） */
-export type PutawayRecommendTiming = 'NONE' | 'AFTER_RECEIVE' | 'AT_PUTAWAY_SCAN'
-
 export interface CustomerMaster {
   id: string
   code: string
@@ -70,7 +67,6 @@ export interface CustomerMaster {
   ownerType: CustomerOwnerType
   status: UsageStatus
   remark?: string
-  putawayRecommendTiming: PutawayRecommendTiming
   upstreamOwnerId: string
   lastSyncAt: string
   countryCode?: string
@@ -167,6 +163,14 @@ export interface ZoneMaster {
   name: string
   zoneType: ZoneType
   status: UsageStatus
+  /** 库区混放策略：未设置时按库区类型默认（拣货区不混 SKU，存储区允许同货主混 SKU） */
+  allowMixedSku?: boolean
+  /** 是否允许同 SKU 不同批次混放；未设置时默认不允许 */
+  allowMixedLot?: boolean
+  /** 是否允许良品/不良品混放；未设置时默认不允许 */
+  allowMixedQuality?: boolean
+  /** 是否允许存放电池商品；未设置时默认不允许 */
+  batteryAllowed?: boolean
   remark?: string
   createdAt: string
   createdBy: string
@@ -237,6 +241,8 @@ export interface LocationMaster {
   bay?: string
   level?: string
   productForms: ProductFormFactor[]
+  /** 允许同 SKU 混放批次：为空跟随所属库区；填了以库位为准（库位资料主PRD R06） */
+  allowMixedLot?: boolean
   /** Demo：当前货主占用（库存域 Mock）；空表示空闲 */
   occupyingCustomerId?: string
   createdAt: string

@@ -1,6 +1,6 @@
 import { Fragment, createContext, useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { RotateCcw } from 'lucide-react'
+import { Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { Num } from '@/components/biz/display'
 import { TagLabel } from '@/components/biz/status-badge'
 import { WorkbenchProductCode, WorkbenchProductName } from '@/components/biz/workbench'
@@ -12,6 +12,7 @@ import { formatNumber } from '@/lib/format'
 import { updateExpiryDatePair } from '@/lib/expiry-date'
 import {
   emptyReceiveDraft,
+  isBatchTracked,
   parseSerialNos,
   receiveDraftActivity,
   REJECT_REASONS,
@@ -28,20 +29,32 @@ const COL = { remain: 128, qty: 88, actions: 52 } as const
 /** 比这还窄就在表格框内横向滚动（商品列吸左），不再压缩各列 */
 const TABLE_MIN_WIDTH = WORKBENCH_PRODUCT_COL_WIDTH + WORKBENCH_NAME_MIN_WIDTH + COL.remain + COL.qty * 3 + COL.actions
 
+/** 某商品的一条批次行 */
+export interface ReceiveRowRef {
+  skuCode: string
+  /** 批次行下标（普通商品恒为 0） */
+  row: number
+}
+
+type TraceConfig = { batchEnabled?: boolean; expiryEnabled?: boolean; snEnabled?: boolean; shelfLifeDays?: number }
+
 interface InboundReceiveLineFormProps {
   /** 仅未收>0 的待收明细 */
   lines: InboundOrderLine[]
-  /** 当前容器的录入（按 SKU） */
-  edits: Record<string, InboundReceiveDraft>
-  /** 本容器可收：未收 − 本次其他容器已录的同 SKU 数量 */
+  /** 当前容器的录入：按 SKU 记批次行（普通商品只有一行） */
+  edits: Record<string, InboundReceiveDraft[]>
+  /** 本容器可收：未收 − 本次其他容器已录的同 SKU 数量（同 SKU 各批次行合计受它限制） */
   limits: Record<string, number>
-  activeSku?: string
+  active?: ReceiveRowRef
   containerReady: boolean
-  onSelectSku: (skuCode: string) => void
-  onQtyChange: (skuCode: string, field: ReceiveQtyField, value: number) => void
-  onReasonChange: (skuCode: string, reason: string) => void
-  onMetaChange: (skuCode: string, patch: Partial<InboundReceiveDraft>) => void
-  onClear: (skuCode: string) => void
+  onSelectRow: (ref: ReceiveRowRef) => void
+  onQtyChange: (ref: ReceiveRowRef, field: ReceiveQtyField, value: number) => void
+  onReasonChange: (ref: ReceiveRowRef, reason: string) => void
+  onMetaChange: (ref: ReceiveRowRef, patch: Partial<InboundReceiveDraft>) => void
+  /** 重置本行；批次商品有多行时删除这一批 */
+  onClear: (ref: ReceiveRowRef) => void
+  /** 批次商品追加一条批次行 */
+  onAddBatch: (skuCode: string) => void
   /** 数量框回车确认后调用（作业台用来把焦点拉回扫码框） */
   onEnterDone?: () => void
   skuName: (code: string) => string | undefined
@@ -50,19 +63,19 @@ interface InboundReceiveLineFormProps {
   isNewSku?: (skuCode: string) => boolean
   onGoMeasure?: (skuCode: string) => void
   /** 商品追溯配置：批次/效期/SN 决定本行是否展开采集区 */
-  skuConfig: (skuCode: string) => { batchEnabled?: boolean; expiryEnabled?: boolean; snEnabled?: boolean; shelfLifeDays?: number }
+  skuConfig: (skuCode: string) => TraceConfig
 }
 
 type ReceiveEditContextValue = {
-  edits: Record<string, InboundReceiveDraft>
-  changeQty: (skuCode: string, field: ReceiveQtyField, value: number) => void
-  changeReason: (skuCode: string, reason: string) => void
-  changeMeta: (skuCode: string, patch: Partial<InboundReceiveDraft>) => void
-  clear: (skuCode: string) => void
+  edits: Record<string, InboundReceiveDraft[]>
+  changeQty: (ref: ReceiveRowRef, field: ReceiveQtyField, value: number) => void
+  changeReason: (ref: ReceiveRowRef, reason: string) => void
+  changeMeta: (ref: ReceiveRowRef, patch: Partial<InboundReceiveDraft>) => void
+  clear: (ref: ReceiveRowRef) => void
   enterDone?: () => void
   containerReady: boolean
-  activeSku?: string
-  focusLine: (skuCode: string) => void
+  active?: ReceiveRowRef
+  focusRow: (ref: ReceiveRowRef) => void
   skuName: (code: string) => string | undefined
   skuBarcode: (code: string) => string | undefined
 }
@@ -75,18 +88,29 @@ function useReceiveEdit() {
   return ctx
 }
 
-/** 收货作业台：本次收货录入表（按容器多行；仅选中行可录入） */
+const editOf = (edits: Record<string, InboundReceiveDraft[]>, ref: ReceiveRowRef) =>
+  edits[ref.skuCode]?.[ref.row] ?? emptyReceiveDraft()
+
+const isActive = (active: ReceiveRowRef | undefined, ref: ReceiveRowRef) =>
+  active?.skuCode === ref.skuCode && active.row === ref.row
+
+/**
+ * 收货作业台：本次收货录入表（按容器多行；仅选中行可录入）。
+ * 批次商品是「SKU 父格＋批次子行」：商品、名称、本容器可收跨行显示，每批一行录良品/不良/拒收，
+ * 批次号与效期在该批下面的子行里采集。
+ */
 export function InboundReceiveLineForm({
   lines,
   edits,
   limits,
-  activeSku,
+  active,
   containerReady,
-  onSelectSku,
+  onSelectRow,
   onQtyChange,
   onReasonChange,
   onMetaChange,
   onClear,
+  onAddBatch,
   onEnterDone,
   skuName,
   skuBarcode,
@@ -102,8 +126,8 @@ export function InboundReceiveLineForm({
     clear: onClear,
     enterDone: onEnterDone,
     containerReady,
-    activeSku,
-    focusLine: onSelectSku,
+    active,
+    focusRow: onSelectRow,
     skuName,
     skuBarcode,
   }
@@ -138,72 +162,124 @@ export function InboundReceiveLineForm({
           </thead>
           <tbody>
             {lines.map((line) => {
-              const active = activeSku === line.skuCode
-              const limit = limits[line.skuCode] ?? 0
-              const rejected = (edits[line.skuCode]?.rejectedQty ?? 0) > 0
-              const config = skuConfig(line.skuCode)
-              const traceOpen = active && Boolean(config.batchEnabled || config.expiryEnabled || config.snEnabled)
-              const subRows = Number(rejected) + Number(traceOpen)
-              const select = () => onSelectSku(line.skuCode)
-              const rowClass = cn('cursor-pointer', active && wt.rowActive)
+              const skuCode = line.skuCode
+              const limit = limits[skuCode] ?? 0
+              const config = skuConfig(skuCode)
+              const tracked = isBatchTracked(config)
+              const rows = edits[skuCode]?.length ? edits[skuCode] : [emptyReceiveDraft()]
+              const skuActive = active?.skuCode === skuCode
+              const used = rows.reduce((s, r) => s + receiveDraftActivity(r), 0)
+              // 选中的批次商品：最后一批录了数量、还有可收，才给「添加批次」
+              const canAddBatch = tracked && skuActive && receiveDraftActivity(rows[rows.length - 1]) > 0
+              const layout = rows.map((draft, row) => {
+                const ref = { skuCode, row }
+                const rowActive = isActive(active, ref)
+                const hasQty = receiveDraftActivity(draft) > 0
+                const traceOpen =
+                  (tracked && (rowActive || hasQty)) || (rowActive && Boolean(config.snEnabled))
+                return { ref, draft, rowActive, traceOpen, rejected: draft.rejectedQty > 0 }
+              })
+              const span =
+                layout.reduce((s, r) => s + 1 + Number(r.traceOpen) + Number(r.rejected), 0) + Number(canAddBatch)
               return (
-                <Fragment key={line.skuCode}>
-                  <tr className={rowClass} onClick={select}>
-                    <td rowSpan={Math.max(1, subRows + 1)} className={cn(wt.td, wt.stickyFirst, active && wt.rowActiveBar)}>
-                      <WorkbenchProductCode barcode={skuBarcode(line.skuCode)} sku={line.skuCode}>
-                        {isNewSku?.(line.skuCode) && (
-                          <span className="flex items-center gap-2 text-sm">
-                            <TagLabel tone="orange">{t('newSku.pendingTag')}</TagLabel>
-                            <button
-                              type="button"
-                              className={textLink}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                onGoMeasure?.(line.skuCode)
-                              }}
-                            >
-                              {t('newSku.goMeasure')}
-                            </button>
-                          </span>
+                <Fragment key={skuCode}>
+                  {layout.map(({ ref, draft, rowActive, traceOpen, rejected }) => {
+                    const select = () => onSelectRow(ref)
+                    const rowClass = cn('cursor-pointer', rowActive && wt.rowActive)
+                    return (
+                      <Fragment key={ref.row}>
+                        <tr className={rowClass} onClick={select}>
+                          {ref.row === 0 && (
+                            <>
+                              <td rowSpan={span} className={cn(wt.td, wt.stickyFirst, skuActive && wt.rowActiveBar)}>
+                                <WorkbenchProductCode barcode={skuBarcode(skuCode)} sku={skuCode}>
+                                  {isNewSku?.(skuCode) && (
+                                    <span className="flex items-center gap-2 text-sm">
+                                      <TagLabel tone="orange">{t('newSku.pendingTag')}</TagLabel>
+                                      <button
+                                        type="button"
+                                        className={textLink}
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          onGoMeasure?.(skuCode)
+                                        }}
+                                      >
+                                        {t('newSku.goMeasure')}
+                                      </button>
+                                    </span>
+                                  )}
+                                </WorkbenchProductCode>
+                              </td>
+                              <td rowSpan={span} className={wt.td}>
+                                <WorkbenchProductName name={skuName(skuCode)} />
+                              </td>
+                              <td rowSpan={span} className={wt.td}>
+                                <Num value={limit} className="text-xl font-semibold" />
+                                <div className="text-sm text-muted-foreground tabular-nums">
+                                  {t('inbound.receive.receivedOf', {
+                                    received: formatNumber(line.receivedQty, i18n.language),
+                                    planned: formatNumber(line.plannedQty, i18n.language),
+                                  })}
+                                </div>
+                                {tracked && rows.length > 1 && (
+                                  <div className="mt-1 text-sm text-muted-foreground tabular-nums">
+                                    {t('inbound.receive.batchSummary', { count: rows.length, qty: used })}
+                                  </div>
+                                )}
+                              </td>
+                            </>
+                          )}
+                          <td className={cn(wt.td, 'px-2')}>
+                            <ReceiveQtyCell refRow={ref} field="goodQty" />
+                          </td>
+                          <td className={cn(wt.td, 'px-2')}>
+                            <ReceiveQtyCell refRow={ref} field="defectQty" />
+                          </td>
+                          <td className={cn(wt.td, 'px-2')}>
+                            <ReceiveQtyCell refRow={ref} field="rejectedQty" />
+                          </td>
+                          <td className={cn(wt.td, 'px-0 text-center')}>
+                            <ReceiveRowResetCell refRow={ref} removable={rows.length > 1} />
+                          </td>
+                        </tr>
+                        {traceOpen && (
+                          <tr className={rowClass} onClick={select}>
+                            <td colSpan={4} className={cn(wt.td, wt.tdSub)} onClick={(e) => e.stopPropagation()}>
+                              <ReceiveTraceCell
+                                refRow={ref}
+                                draft={draft}
+                                config={config}
+                                editable={containerReady && rowActive}
+                                onFocus={select}
+                              />
+                            </td>
+                          </tr>
                         )}
-                      </WorkbenchProductCode>
-                    </td>
-                    <td rowSpan={Math.max(1, subRows + 1)} className={wt.td}>
-                      <WorkbenchProductName name={skuName(line.skuCode)} />
-                    </td>
-                    <td className={wt.td}>
-                      <Num value={limit} className="text-xl font-semibold" />
-                      <div className="text-sm text-muted-foreground tabular-nums">
-                        {t('inbound.receive.receivedOf', {
-                          received: formatNumber(line.receivedQty, i18n.language),
-                          planned: formatNumber(line.plannedQty, i18n.language),
-                        })}
-                      </div>
-                    </td>
-                    <td className={cn(wt.td, 'px-2')}>
-                      <ReceiveQtyCell line={line} field="goodQty" />
-                    </td>
-                    <td className={cn(wt.td, 'px-2')}>
-                      <ReceiveQtyCell line={line} field="defectQty" />
-                    </td>
-                    <td className={cn(wt.td, 'px-2')}>
-                      <ReceiveQtyCell line={line} field="rejectedQty" />
-                    </td>
-                    <td className={cn(wt.td, 'px-0 text-center')}>
-                      <ReceiveRowResetCell line={line} />
-                    </td>
-                  </tr>
-                  {traceOpen && (
-                    <tr className={rowClass} onClick={select}>
-                      <td colSpan={5} className={cn(wt.td, wt.tdSub)} onClick={(e) => e.stopPropagation()}>
-                        <ReceiveTraceCell line={line} config={config} editable />
-                      </td>
-                    </tr>
-                  )}
-                  {rejected && (
-                    <tr className={rowClass} onClick={select}>
-                      <td colSpan={5} className={cn(wt.td, wt.tdSub)} onClick={(e) => e.stopPropagation()}>
-                        <ReceiveRejectReasonCell line={line} />
+                        {rejected && (
+                          <tr className={rowClass} onClick={select}>
+                            <td colSpan={4} className={cn(wt.td, wt.tdSub)} onClick={(e) => e.stopPropagation()}>
+                              <ReceiveRejectReasonCell refRow={ref} />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    )
+                  })}
+                  {canAddBatch && (
+                    <tr className={wt.rowActive}>
+                      <td colSpan={4} className={cn(wt.td, wt.tdSub)}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={used >= limit}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onAddBatch(skuCode)
+                          }}
+                        >
+                          <Plus data-icon="inline-start" />
+                          {t('inbound.receive.addBatch')}
+                        </Button>
                       </td>
                     </tr>
                   )}
@@ -225,19 +301,19 @@ const QTY_FIELD_LABEL: Record<ReceiveQtyField, string> = {
   rejectedQty: 'inbound.receive.rejectShort',
 }
 
-function ReceiveQtyCell({ line, field }: { line: InboundOrderLine; field: ReceiveQtyField }) {
+function ReceiveQtyCell({ refRow, field }: { refRow: ReceiveRowRef; field: ReceiveQtyField }) {
   const { t } = useTranslation()
-  const { edits, changeQty, enterDone, containerReady, activeSku, focusLine, skuName } = useReceiveEdit()
-  const edit = edits[line.skuCode] ?? emptyReceiveDraft()
-  const editable = containerReady && activeSku === line.skuCode
+  const { edits, changeQty, enterDone, containerReady, active, focusRow, skuName } = useReceiveEdit()
+  const edit = editOf(edits, refRow)
+  const editable = containerReady && isActive(active, refRow)
   return (
     <TableQtyInput
       showZero
-      label={`${skuName(line.skuCode) ?? line.skuCode} ${t(QTY_FIELD_LABEL[field])}`}
+      label={`${skuName(refRow.skuCode) ?? refRow.skuCode} ${t(QTY_FIELD_LABEL[field])}`}
       disabled={!editable}
       value={edit[field]}
-      onActivate={() => focusLine(line.skuCode)}
-      onChange={(v) => changeQty(line.skuCode, field, v)}
+      onActivate={() => focusRow(refRow)}
+      onChange={(v) => changeQty(refRow, field, v)}
       onEnterDone={enterDone}
     />
   )
@@ -245,21 +321,35 @@ function ReceiveQtyCell({ line, field }: { line: InboundOrderLine; field: Receiv
 
 /** 批次/效期/SN 采集：选中行且有追溯配置时作为本行下面的子行出现 */
 function ReceiveTraceCell({
-  line,
+  refRow,
+  draft: edit,
   config,
   editable,
+  onFocus,
 }: {
-  line: InboundOrderLine
-  config: { batchEnabled?: boolean; expiryEnabled?: boolean; snEnabled?: boolean; shelfLifeDays?: number }
+  refRow: ReceiveRowRef
+  draft: InboundReceiveDraft
+  config: TraceConfig
   editable: boolean
+  onFocus: () => void
 }) {
   const { t } = useTranslation()
-  const { edits, changeMeta } = useReceiveEdit()
-  const edit = edits[line.skuCode] ?? emptyReceiveDraft()
+  const { changeMeta } = useReceiveEdit()
   const fieldClass = 'h-11 w-full text-base'
   const labelClass = 'text-sm text-muted-foreground'
+  const tracked = isBatchTracked(config)
+  /** 只拒收的批次行不进库存，批次与效期可不填 */
+  const rejectOnly = edit.goodQty + edit.defectQty === 0
   return (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2" onFocusCapture={onFocus}>
+      {tracked && (
+        <div className="flex flex-wrap items-baseline gap-x-3 md:col-span-2">
+          <span className="text-sm font-semibold">{t('inbound.receive.batchRow', { n: refRow.row + 1 })}</span>
+          {rejectOnly && edit.rejectedQty > 0 && (
+            <span className="text-xs text-muted-foreground">{t('inbound.receive.rejectOnlyTraceHint')}</span>
+          )}
+        </div>
+      )}
       {config.batchEnabled && (
         <label className="flex flex-col gap-1">
           <span className={labelClass}>{t('inbound.batchNo')}</span>
@@ -267,9 +357,9 @@ function ReceiveTraceCell({
             className={fieldClass}
             value={edit.batchNo ?? ''}
             placeholder={t('common.inputPlaceholder')}
-            required
+            required={!rejectOnly}
             disabled={!editable}
-            onChange={(e) => changeMeta(line.skuCode, { batchNo: e.target.value })}
+            onChange={(e) => changeMeta(refRow, { batchNo: e.target.value })}
           />
         </label>
       )}
@@ -281,11 +371,11 @@ function ReceiveTraceCell({
               className={fieldClass}
               type="date"
               value={edit.productionDate ?? ''}
-              required
+              required={!rejectOnly}
               disabled={!editable}
               onChange={(e) =>
                 changeMeta(
-                  line.skuCode,
+                  refRow,
                   updateExpiryDatePair(edit, 'productionDate', e.target.value, config.shelfLifeDays),
                 )
               }
@@ -297,10 +387,10 @@ function ReceiveTraceCell({
               className={fieldClass}
               type="date"
               value={edit.expiryDate ?? ''}
-              required
+              required={!rejectOnly}
               disabled={!editable}
               onChange={(e) =>
-                changeMeta(line.skuCode, updateExpiryDatePair(edit, 'expiryDate', e.target.value, config.shelfLifeDays))
+                changeMeta(refRow, updateExpiryDatePair(edit, 'expiryDate', e.target.value, config.shelfLifeDays))
               }
             />
           </label>
@@ -316,7 +406,7 @@ function ReceiveTraceCell({
             value={(edit.goodSerialNos ?? []).join('\n')}
             placeholder={t('inbound.receive.serialPlaceholder')}
             disabled={!editable}
-            onChange={(e) => changeMeta(line.skuCode, { goodSerialNos: parseSerialNos(e.target.value) })}
+            onChange={(e) => changeMeta(refRow, { goodSerialNos: parseSerialNos(e.target.value) })}
           />
         </label>
       )}
@@ -329,7 +419,7 @@ function ReceiveTraceCell({
             value={(edit.defectSerialNos ?? []).join('\n')}
             placeholder={t('inbound.receive.serialPlaceholder')}
             disabled={!editable}
-            onChange={(e) => changeMeta(line.skuCode, { defectSerialNos: parseSerialNos(e.target.value) })}
+            onChange={(e) => changeMeta(refRow, { defectSerialNos: parseSerialNos(e.target.value) })}
           />
         </label>
       )}
@@ -338,25 +428,25 @@ function ReceiveTraceCell({
 }
 
 /** 拒收原因：拒收数 > 0 时才作为本行下面的子行出现，不单占一列 */
-function ReceiveRejectReasonCell({ line }: { line: InboundOrderLine }) {
+function ReceiveRejectReasonCell({ refRow }: { refRow: ReceiveRowRef }) {
   const { t } = useTranslation()
-  const { edits, changeReason, containerReady, activeSku, focusLine, skuName } = useReceiveEdit()
-  const edit = edits[line.skuCode] ?? emptyReceiveDraft()
-  const editable = containerReady && activeSku === line.skuCode
+  const { edits, changeReason, containerReady, active, focusRow, skuName } = useReceiveEdit()
+  const edit = editOf(edits, refRow)
+  const editable = containerReady && isActive(active, refRow)
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="text-sm text-muted-foreground">
         {t('inbound.receive.rejectReasonFor', { count: edit.rejectedQty })}
       </span>
-      <Select value={edit.rejectReason ?? ''} onValueChange={(v) => changeReason(line.skuCode, v)} disabled={!editable}>
+      <Select value={edit.rejectReason ?? ''} onValueChange={(v) => changeReason(refRow, v)} disabled={!editable}>
         <SelectTrigger
-          aria-label={`${skuName(line.skuCode) ?? line.skuCode} ${t('inbound.receive.rejectReasonLabel')}`}
+          aria-label={`${skuName(refRow.skuCode) ?? refRow.skuCode} ${t('inbound.receive.rejectReasonLabel')}`}
           className={cn(
             'h-11 w-56 max-w-full text-base font-normal text-foreground',
             !edit.rejectReason && 'border-warning',
           )}
           onClick={(e) => e.stopPropagation()}
-          onFocus={() => focusLine(line.skuCode)}
+          onFocus={() => focusRow(refRow)}
         >
           <SelectValue placeholder={t('inbound.receive.rejectReasonPlaceholder')} />
         </SelectTrigger>
@@ -372,24 +462,26 @@ function ReceiveRejectReasonCell({ line }: { line: InboundOrderLine }) {
   )
 }
 
-function ReceiveRowResetCell({ line }: { line: InboundOrderLine }) {
+/** 重置本行；批次商品有多行时删除这一批 */
+function ReceiveRowResetCell({ refRow, removable }: { refRow: ReceiveRowRef; removable: boolean }) {
   const { t } = useTranslation()
   const { edits, clear } = useReceiveEdit()
-  const edit = edits[line.skuCode] ?? emptyReceiveDraft()
-  if (receiveDraftActivity(edit) === 0) return null
+  const edit = editOf(edits, refRow)
+  if (!removable && receiveDraftActivity(edit) === 0) return null
+  const label = removable ? t('inbound.receive.removeBatch') : t('inbound.receive.resetLine')
   return (
     <Button
       variant="ghost"
       size="icon-sm"
-      title={t('inbound.receive.resetLine')}
-      aria-label={t('inbound.receive.resetLine')}
+      title={label}
+      aria-label={label}
       className="text-muted-foreground hover:text-destructive"
       onClick={(e) => {
         e.stopPropagation()
-        clear(line.skuCode)
+        clear(refRow)
       }}
     >
-      <RotateCcw />
+      {removable ? <Trash2 /> : <RotateCcw />}
     </Button>
   )
 }

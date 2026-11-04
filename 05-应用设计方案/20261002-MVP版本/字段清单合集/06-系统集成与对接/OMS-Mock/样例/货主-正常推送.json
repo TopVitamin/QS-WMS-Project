@@ -16,7 +16,6 @@
     "contactName": "Demo Contact",
     "contactPhone": "+86-755-00000000",
     "contactEmail": "demo@ankr.example",
-    "upstreamOwnerId": "MOCK-ANKR",
-    "putawayRecommendTiming": "AT_PUTAWAY_SCAN"
+    "upstreamOwnerId": "MOCK-ANKR"
   }
 }

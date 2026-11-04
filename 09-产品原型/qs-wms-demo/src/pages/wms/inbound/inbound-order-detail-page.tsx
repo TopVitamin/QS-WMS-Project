@@ -310,8 +310,10 @@ export function InboundOrderDetailPage() {
             content: (
               <DataTable
                 data={putaways}
-                columns={putawayTabColumns(t, setPutaway, (no) =>
-                  navigate(`/wms/inbound/putaway/${no}`, { state: { from: location.pathname } }),
+                columns={putawayTabColumns(
+                  t,
+                  (no) => navigate(`/wms/inbound/putaway/${no}`, { state: { from: location.pathname } }),
+                  setPutaway,
                 )}
                 getRowId={(p) => p.putawayNo}
                 selectable={false}
@@ -417,8 +419,8 @@ function receiptTabColumns(t: Translate, onView: (r: ReceiptRecord) => void) {
   ])
 }
 
-/** 上架单：单号跳上架单独立详情；行内「查看」开右侧抽屉做快览 */
-function putawayTabColumns(t: Translate, onView: (p: PutawayOrder) => void, onOpen: (putawayNo: string) => void) {
+/** 上架单：单号跳上架单独立详情；行内「查看」打开上架单抽屉，展示应上架行推荐快照 */
+function putawayTabColumns(t: Translate, onOpen: (putawayNo: string) => void, onView: (order: PutawayOrder) => void) {
   const col = createDataColumns<PutawayOrder>()
   return col.columns([
     col.accessor('putawayNo', {
@@ -452,6 +454,14 @@ function putawayTabColumns(t: Translate, onView: (p: PutawayOrder) => void, onOp
       header: t('inbound.putawayQty'),
       meta: { align: 'right' },
       cell: ({ getValue }) => <Num value={getValue()} />,
+    }),
+    col.accessor('createdAt', {
+      header: t('common.createdAt'),
+      cell: ({ getValue }) => <DateTime value={getValue()} />,
+    }),
+    col.accessor('submittedAt', {
+      header: t('inbound.completedAt'),
+      cell: ({ getValue }) => <DateTime value={getValue()} />,
     }),
     col.display({
       id: 'actions',

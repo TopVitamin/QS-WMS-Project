@@ -33,7 +33,7 @@ createRoot(document.getElementById('root')!).render(
       <ConfirmProvider>
         <ExpiryProcessor />
         <RouterProvider router={router} />
-        <Toaster position="bottom-center" richColors closeButton />
+        <Toaster position="top-center" richColors closeButton />
       </ConfirmProvider>
     </TooltipProvider>
   </StrictMode>,

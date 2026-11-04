@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { ReceiptRecord } from '@/types/inbound'
-import { applyReceiveDraftChange, defaultReceiveDraft, emptyReceiveDraft, resolveInboundSkuScan } from './inbound-receive'
+import {
+  applyReceiveDraftChange,
+  defaultReceiveDraft,
+  duplicateBatchRow,
+  emptyReceiveDraft,
+  receiveBatchIdentity,
+  resolveInboundSkuScan,
+  stripRejectOnlyTrace,
+  type InboundReceiveDraft,
+} from './inbound-receive'
 import { isWorkContainerUsedOnInbound, receiptContainerLabel } from './inbound-receipt-container'
 import { interpretQtyInput } from './pda-scan'
 
@@ -112,5 +121,35 @@ describe('resolveInboundSkuScan（与 Web 作业台同一顺序）', () => {
   it('ignores other owners\' barcodes and SKUs outside the order', () => {
     expect(resolveInboundSkuScan('OWNER-BC-2', ['CABLE-01'], ctx)).toBeUndefined()
     expect(resolveInboundSkuScan('OWNER-BC-1', ['SN-DEMO-01'], ctx)).toBeUndefined()
+  })
+})
+
+describe('收货批次行', () => {
+  const row = (p: Partial<InboundReceiveDraft>): InboundReceiveDraft => ({ ...emptyReceiveDraft(), ...p })
+
+  it('启用批次看批次号；只启用效期看生产＋失效日期；只拒收的行没有批次身份', () => {
+    expect(receiveBatchIdentity(row({ goodQty: 5, batchNo: ' A ' }), { batchEnabled: true })).toBe('A')
+    expect(
+      receiveBatchIdentity(row({ goodQty: 5, productionDate: '2026-01-01', expiryDate: '2027-01-01' }), {
+        expiryEnabled: true,
+      }),
+    ).toBe('2026-01-01~2027-01-01')
+    expect(receiveBatchIdentity(row({ rejectedQty: 5, batchNo: 'A' }), { batchEnabled: true })).toBeUndefined()
+    expect(receiveBatchIdentity(row({ goodQty: 5 }), {})).toBeUndefined()
+  })
+
+  it('数量相同的两批不算重复；批次身份相同才算', () => {
+    const cfg = { batchEnabled: true }
+    expect(duplicateBatchRow([row({ goodQty: 5, batchNo: 'A' }), row({ goodQty: 5, batchNo: 'B' })], cfg)).toBe(-1)
+    expect(duplicateBatchRow([row({ goodQty: 5, batchNo: 'A' }), row({ goodQty: 3, batchNo: 'A' })], cfg)).toBe(1)
+    expect(duplicateBatchRow([row({ rejectedQty: 2 }), row({ rejectedQty: 1 })], cfg)).toBe(-1)
+  })
+
+  it('只拒收的行提交前去掉批次与效期', () => {
+    expect(stripRejectOnlyTrace(row({ rejectedQty: 2, batchNo: 'A', expiryDate: '2027-01-01' }))).toMatchObject({
+      batchNo: undefined,
+      expiryDate: undefined,
+    })
+    expect(stripRejectOnlyTrace(row({ goodQty: 1, rejectedQty: 2, batchNo: 'A' })).batchNo).toBe('A')
   })
 })

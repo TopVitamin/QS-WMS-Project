@@ -6,6 +6,8 @@ import type { InboundReceiveDraft } from '@/lib/inbound-receive'
 export const BULK_BOX_KEY = 'BULK'
 
 export interface ReceiveSessionLine extends InboundReceiveDraft {
+  /** 批次行键：未启用批次/效期的商品一个容器只有一行，键就是 SKU；批次商品每批一行（主 PRD R16） */
+  rowId: string
   skuCode: string
 }
 
@@ -28,7 +30,7 @@ interface ReceiveSessionState {
   /** 打开容器：已在作业中则直接打开，否则新增 */
   openBox: (input: { containerNo?: string; bulkPiece: boolean }) => string
   upsertLine: (boxKey: string, line: ReceiveSessionLine) => void
-  removeLine: (boxKey: string, skuCode: string) => void
+  removeLine: (boxKey: string, rowId: string) => void
   stashBox: (boxKey: string) => void
   /** 丢弃没有明细的容器 */
   dropEmptyBox: (boxKey: string) => void
@@ -76,19 +78,19 @@ export const useReceiveSession = create<ReceiveSessionState>()(
           updatedAt: now(),
           boxes: s.boxes.map((b) => {
             if (b.key !== boxKey) return b
-            const exists = b.lines.some((l) => l.skuCode === line.skuCode)
+            const exists = b.lines.some((l) => l.rowId === line.rowId)
             return {
               ...b,
               status: 'OPEN',
-              lines: exists ? b.lines.map((l) => (l.skuCode === line.skuCode ? line : l)) : [...b.lines, line],
+              lines: exists ? b.lines.map((l) => (l.rowId === line.rowId ? line : l)) : [...b.lines, line],
             }
           }),
         })),
 
-      removeLine: (boxKey, skuCode) =>
+      removeLine: (boxKey, rowId) =>
         set((s) => ({
           updatedAt: now(),
-          boxes: s.boxes.map((b) => (b.key === boxKey ? { ...b, lines: b.lines.filter((l) => l.skuCode !== skuCode) } : b)),
+          boxes: s.boxes.map((b) => (b.key === boxKey ? { ...b, lines: b.lines.filter((l) => l.rowId !== rowId) } : b)),
         })),
 
       stashBox: (boxKey) =>
@@ -113,9 +115,30 @@ export const useReceiveSession = create<ReceiveSessionState>()(
 
       reset: () => set({ inboundNo: undefined, boxes: [], activeKey: undefined, updatedAt: undefined }),
     }),
-    { name: 'qs-wms-demo-pda-receive', version: 1 },
+    {
+      name: 'qs-wms-demo-pda-receive',
+      version: 2,
+      // v1 按 SKU 记行：补上行键，一个 SKU 一行
+      migrate: (persisted, version) => {
+        const state = persisted as { boxes?: ReceiveSessionBox[] }
+        if (version < 2)
+          state.boxes = (state.boxes ?? []).map((b) => ({
+            ...b,
+            lines: b.lines.map((l) => ({ ...l, rowId: l.rowId ?? l.skuCode })),
+          }))
+        return state as ReceiveSessionState
+      },
+    },
   ),
 )
+
+/** 新批次行的键：同一容器同一 SKU 内不重复 */
+export function nextBatchRowId(lines: ReceiveSessionLine[], skuCode: string): string {
+  const used = new Set(lines.map((l) => l.rowId))
+  let n = lines.filter((l) => l.skuCode === skuCode).length + 1
+  while (used.has(`${skuCode}#${n}`)) n++
+  return `${skuCode}#${n}`
+}
 
 export function sessionLineCount(boxes: ReceiveSessionBox[]): number {
   return boxes.reduce((s, b) => s + b.lines.length, 0)

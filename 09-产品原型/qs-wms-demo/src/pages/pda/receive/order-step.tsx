@@ -9,11 +9,13 @@ import { ScanInput, type ScanMessage } from '@/components/pda/scan-input'
 import { inboundOrderStatusMeta } from '@/config/status'
 import { lineUnreceivedQty } from '@/lib/inbound-derive'
 import { EMPTY_TEXT } from '@/lib/typography'
+import { useDb } from '@/mock/db'
 import type { ReceiveFlow } from './use-receive-flow'
 
 /** 选单（PDA 收货 PRD §2、§3）：扫入库单号或柜号、点选可收货单；有未提交作业时先接续 */
 export function ReceiveOrderStep({ flow }: { flow: ReceiveFlow }) {
   const { t, nav, session, receivable, lineCount, order, orderReceivable, warehouse } = flow
+  const releaseEmptyContainer = useDb((s) => s.releaseEmptyContainer)
   const [message, setMessage] = useState<ScanMessage>()
   const location = useLocation()
   const presetNo = (location.state as { inboundNo?: string } | null)?.inboundNo
@@ -67,7 +69,17 @@ export function ReceiveOrderStep({ flow }: { flow: ReceiveFlow }) {
       confirmText: t('pdaReceive.discard'),
       variant: 'destructive',
     })
-    if (ok) session.reset()
+    if (ok) {
+      session.boxes.forEach((box) => {
+        if (box.containerNo && !box.bulkPiece)
+          releaseEmptyContainer({
+            warehouseCode: warehouse.code,
+            containerNo: box.containerNo,
+            inboundNo: session.inboundNo,
+          })
+      })
+      session.reset()
+    }
   }
 
   return (

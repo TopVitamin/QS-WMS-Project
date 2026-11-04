@@ -82,8 +82,13 @@ export interface SummaryMetricItem {
   hidden?: boolean
 }
 
-/** 汇总卡里的数量清单：左标签、右数字，上方带分割线；作业台用 size="lg"（标签 16px、数字 20px） */
-export function SummaryMetrics({ items, size = 'default' }: { items: SummaryMetricItem[]; size?: 'default' | 'lg' }) {
+/** 汇总卡里的数量清单：左标签、右数字，上方带分割线；作业台用 size="lg"（标签 16px、数字 20px） */ export function SummaryMetrics({
+  items,
+  size = 'default',
+}: {
+  items: SummaryMetricItem[]
+  size?: 'default' | 'lg'
+}) {
   return (
     <dl className="flex flex-col gap-2.5 border-t pt-4">
       {items
@@ -106,5 +111,58 @@ export function SummaryMetrics({ items, size = 'default' }: { items: SummaryMetr
           </div>
         ))}
     </dl>
+  )
+}
+
+/**
+ * 单阶段单据的摘要条：进度块 + 2 个判断数，整条卡片式，放在页头和明细页签之间。
+ * 与 `SummaryCard` 的分工：两条及以上独立进度才用右侧卡片，一条进度用这条。
+ *
+ * 内容规则：进度只给「进度条 + 已完成/总数」，不再写百分比；右侧只放
+ *  1) 进度推不出来的数（SKU 种类、出库单数、差异行数、短拣…）；
+ *  2) 最多一个「待处理」数（待上架、待返、应拣）。
+ *  应做 / 已做 / 待做 三个全列就是同一件事说三遍，重复项最多留一个。
+ */
+export function DetailSummaryBar({
+  label,
+  done,
+  total,
+  pct,
+  tone = 'blue',
+  metrics,
+  className,
+}: {
+  label: string
+  done: number
+  total: number
+  pct: number | null
+  tone?: 'blue' | 'green' | 'orange'
+  metrics: SummaryMetricItem[]
+  className?: string
+}) {
+  return (
+    <Panel className={cn('px-4 py-3', className)}>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] items-center gap-x-4 gap-y-3">
+        <div className="min-w-0">
+          <div className="text-xs text-muted-foreground">{label}</div>
+          <div className="mt-1 flex items-center gap-3">
+            <Progress value={pct ?? 0} className={cn('h-1.5 w-24 shrink-0', progressToneClass[tone])} />
+            <span className="text-base font-semibold tabular-nums">
+              <Num value={done} /> / <Num value={total} />
+            </span>
+          </div>
+        </div>
+        {metrics
+          .filter((item) => !item.hidden)
+          .map((item) => (
+            <div key={item.label} className="min-w-0 border-l pl-5">
+              <div className="text-xs text-muted-foreground">{item.label}</div>
+              <div className={cn('mt-1 text-base font-semibold tabular-nums', item.tone && toneTextClass[item.tone])}>
+                {typeof item.value === 'number' ? <Num value={item.value} /> : item.value}
+              </div>
+            </div>
+          ))}
+      </div>
+    </Panel>
   )
 }

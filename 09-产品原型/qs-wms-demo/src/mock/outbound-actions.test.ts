@@ -278,6 +278,25 @@ describe('outbound inventory contract', () => {
     expect(s.inventory).toEqual(before)
     expect(s.outboundOrders[0].items[0].reservedQty).toBe(3)
   })
+  it('allocates by pick sequence, not location code, when expiry is the same', () => {
+    const s = fixture()
+    const [early, late] = s.locationMasters
+      .filter((l) => l.warehouseCode === 'US-LA-01' && l.status === 'ENABLED' && ['PICK', 'STORAGE'].includes(l.zoneType))
+      .sort((a, b) => a.code.localeCompare(b.code, 'en', { numeric: true }))
+    early.pickSequence = 9
+    late.pickSequence = 1
+    early.putawaySequence = 1
+    late.putawaySequence = 9
+    const rows = s.inventory.filter((r) => r.qualityType === 'GOOD' && r.customerId === 'C10028' && r.skuCode === 'CABLE-01')
+    s.inventory = s.inventory.filter((r) => !rows.includes(r) || r === rows[0])
+    const base = { ...rows[0], onHandQty: 5, lockedQty: 0, allocatedQty: 0, expiryDate: undefined, serialNos: undefined }
+    s.inventory = s.inventory.filter((r) => r !== rows[0])
+    s.inventory.push({ ...base, id: 'INV-SEQ-EARLY', locationCode: early.code }, { ...base, id: 'INV-SEQ-LATE', locationCode: late.code })
+    const no = create(s)
+    ok(s, { type: 'ALLOCATE', no })
+    const lines = s.outboundPickTasks.flatMap((t) => t.lines)
+    expect(lines.map((l) => l.locationCode)).toEqual([late.code])
+  })
   it('keeps fixed wave ownership after partial scanning and member cancellation', () => {
     const s = fixture()
     const a = create(s)

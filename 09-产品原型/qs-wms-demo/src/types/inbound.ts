@@ -1,4 +1,4 @@
-import type { PutawayRecommendTiming, QualityType } from '@/types/wms'
+import type { QualityType } from '@/types/wms'
 
 /** 入库单单据状态（多数由数量派生；已取消由上游取消受理写入后保持终态） */
 export type InboundOrderStatus = 'PENDING_RECEIVE' | 'RECEIVING' | 'PUTAWAYING' | 'COMPLETED' | 'CANCELLED'
@@ -120,8 +120,14 @@ export interface PutawayPlanLine {
   batchNo?: string
   productionDate?: string
   expiryDate?: string
-  /** AFTER_RECEIVE 模式在生成上架单时保存的推荐库位快照；后续打开或保存落位不自动重算。 */
+  /** 收货确认生成上架单时由上架规则写入的推荐库位快照；后续打开或保存落位不自动重算。 */
   suggestedLocationCode?: string
+  /** 命中的上架规则编码，如 PR-USW-ANKR */
+  matchedRuleCode?: string
+  /** 命中的规则明细行ID，如 R01 */
+  matchedRuleLineId?: string
+  /** 模拟器与列表的可选辅助文案 */
+  matchedRuleSummary?: string
 }
 
 export interface PutawayActualLine {
@@ -148,8 +154,6 @@ export interface PutawayOrder {
   receiptNo: string
   /** 来源暂存库位，取自收货记录，生成后不变 */
   stagingLocationCode: string
-  /** 生成上架单时的货主推荐设置快照；旧数据为空时按兼容逻辑处理。 */
-  putawayRecommendTiming?: PutawayRecommendTiming
   containerNo?: string
   containerId?: string
   qualityType: QualityType

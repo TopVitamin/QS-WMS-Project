@@ -6,7 +6,7 @@ import { useInventoryState } from '@/hooks/use-inventory-state'
 import { Download } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DateRangePickerField } from '@/components/biz/date-range-picker-field'
@@ -26,7 +26,6 @@ import { codeNameText } from '@/lib/typography'
 import { useDb, useLookups } from '@/mock/db'
 import { useSettings } from '@/stores/settings'
 import type { OutboundOrder, OutboundStatus } from '@/types/outbound'
-import { MessagesDialog } from './messages-dialog'
 import { OutboundMockDialog } from './mock-dialog'
 import { outboundTypes } from './outbound-helpers'
 import { useOutboundRun } from './use-outbound-action'
@@ -61,7 +60,7 @@ export function OutboundOrderListPage() {
   const carrierByCode = useMemo(() => new Map(carrierMasters.map((c) => [c.code, c])), [carrierMasters])
   const run = useOutboundRun()
   const list = useUrlListState(emptyOrderListFilters, STATUSES, ORDER_PARAM_NAMES)
-  const [dialog, setDialog] = useState<'CREATE' | 'MANUAL' | 'MESSAGES'>()
+  const [dialog, setDialog] = useState<'CREATE' | 'MANUAL'>()
   const [selected, setSelected] = useState<OutboundOrder[]>([])
 
   const filtered = useMemo(
@@ -270,8 +269,8 @@ export function OutboundOrderListPage() {
           <Button variant="outline" onClick={() => setDialog('CREATE')}>
             {t('outbound.ui.mock')}
           </Button>
-          <Button variant="outline" onClick={() => setDialog('MESSAGES')}>
-            {t('outbound.ui.messages')}
+          <Button variant="outline" asChild>
+            <Link to="/wms/outbound/messages">{t('outbound.ui.messages')}</Link>
           </Button>
           <Button variant="outline" onClick={() => toast.info(t('common.exportMock'))}>
             <Download data-icon="inline-start" />
@@ -431,7 +430,6 @@ export function OutboundOrderListPage() {
           onCreated={(no) => navigate(`/wms/outbound/orders/${no}`)}
         />
       )}
-      {dialog === 'MESSAGES' && <MessagesDialog onClose={() => setDialog(undefined)} />}
     </PageContainer>
   )
 }

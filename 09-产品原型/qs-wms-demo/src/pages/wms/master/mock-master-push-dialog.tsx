@@ -21,21 +21,13 @@ import { useDb } from '@/mock/db'
  * OMS Mock 基础资料推送：货主/商品二选一，接受或拒绝都写入 masterMessages 与操作记录。
  * 一期用本机表单模拟上游推送，不提供 JSON 上传或真实 HTTP 接口。
  */
-export function MockMasterPushDialog({
-  masterType,
-  onClose,
-}: {
-  masterType: 'OWNER' | 'SKU'
-  onClose: () => void
-}) {
+export function MockMasterPushDialog({ masterType, onClose }: { masterType: 'OWNER' | 'SKU'; onClose: () => void }) {
   const { t } = useTranslation()
   const customers = useDb((s) => s.customerMasters)
   const skus = useDb((s) => s.skuMasters)
   const messages = useDb((s) => s.masterMessages)
   const push = useDb((s) => s.mockPushMasterData)
-  const [ownerCode, setOwnerCode] = useState(
-    customers.find((c) => c.status === 'ENABLED')?.code ?? '',
-  )
+  const [ownerCode, setOwnerCode] = useState(customers.find((c) => c.status === 'ENABLED')?.code ?? '')
   const [skuCode, setSkuCode] = useState('')
   const [error, setError] = useState<string>()
 

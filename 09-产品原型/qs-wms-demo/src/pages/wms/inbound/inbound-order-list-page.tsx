@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DateRangePickerField } from '@/components/biz/date-range-picker-field'
-import { CodeName, DateTime, DocNo, Num, ProgressCell } from '@/components/biz/display'
+import { CodeName, DateTime, DocNo, Num } from '@/components/biz/display'
 import { FilterBar, FilterItem } from '@/components/biz/filter-bar'
 import { PageContainer, Panel } from '@/components/biz/page-container'
 import { OptionSelect } from '@/components/biz/option-select'
@@ -23,8 +23,6 @@ import { useUrlListState } from '@/hooks/use-url-list-state'
 import {
   canConfirmReceiptClose,
   canReceiveInbound,
-  putawayProgress,
-  receiptProgress,
   skuKindCount,
   sumLines,
 } from '@/lib/inbound-derive'
@@ -135,39 +133,40 @@ export function InboundOrderListPage() {
         meta: { align: 'right' },
         cell: ({ getValue }) => <Num value={getValue()} />,
       }),
-      col.accessor((o) => sumLines(o, (l) => l.plannedQty), {
-        id: 'plannedQty',
-        header: t('inbound.plannedQty'),
-        meta: { align: 'right' },
-        cell: ({ getValue }) => <Num value={getValue()} />,
-      }),
       col.accessor((o) => sumLines(o, (l) => l.receivedQty), {
-        id: 'receivedQty',
-        header: t('inbound.receivedQty'),
+        id: 'receivedOfPlanned',
+        header: t('inbound.receivedOfPlanned'),
         meta: { align: 'right' },
-        cell: ({ getValue }) => <Num value={getValue()} />,
+        cell: ({ row }) => {
+          const received = sumLines(row.original, (l) => l.receivedQty)
+          const planned = sumLines(row.original, (l) => l.plannedQty)
+          return (
+            <span className="tabular-nums">
+              <Num value={received} /> / <Num value={planned} />
+            </span>
+          )
+        },
+      }),
+      col.accessor((o) => sumLines(o, (l) => l.putawayQty), {
+        id: 'putawayOfReceived',
+        header: t('inbound.putawayOfReceived'),
+        meta: { align: 'right' },
+        cell: ({ row }) => {
+          const putaway = sumLines(row.original, (l) => l.putawayQty)
+          const received = sumLines(row.original, (l) => l.receivedQty)
+          if (received === 0) return <span className="text-muted-foreground">{EMPTY_TEXT}</span>
+          return (
+            <span className="tabular-nums">
+              <Num value={putaway} /> / <Num value={received} />
+            </span>
+          )
+        },
       }),
       col.accessor((o) => sumLines(o, (l) => l.rejectedQty), {
         id: 'rejectedQty',
         header: t('inbound.rejectedQty'),
         meta: { align: 'right' },
         cell: ({ getValue }) => <Num value={getValue()} />,
-      }),
-      col.accessor((o) => sumLines(o, (l) => l.putawayQty), {
-        id: 'putawayQty',
-        header: t('inbound.putawayQty'),
-        meta: { align: 'right' },
-        cell: ({ getValue }) => <Num value={getValue()} />,
-      }),
-      col.display({
-        id: 'receiptProgress',
-        header: t('inbound.receiptProgress'),
-        cell: ({ row }) => <ProgressCell {...receiptProgress(row.original)} />,
-      }),
-      col.display({
-        id: 'putawayProgress',
-        header: t('inbound.putawayProgress'),
-        cell: ({ row }) => <ProgressCell {...putawayProgress(row.original)} />,
       }),
       col.accessor('arrivalMethod', {
         header: t('alignment.arrivalMethod'),

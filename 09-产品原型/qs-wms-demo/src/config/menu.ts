@@ -6,6 +6,7 @@ import {
   PackageCheck,
   PackageOpen,
   Settings2,
+  SlidersHorizontal,
   Undo2,
   Wallet,
 } from 'lucide-react'
@@ -48,6 +49,17 @@ export const wmsMenu: MenuGroup[] = [
     titleKey: 'menu.returns',
     icon: Undo2,
     children: [{ path: '/wms/returns/orders', titleKey: 'menu.returnOrders', milestone: 'M1' }],
+  },
+  {
+    key: 'businessRules',
+    titleKey: 'menu.businessRules',
+    icon: SlidersHorizontal,
+    children: [
+      { path: '/wms/rules/putaway', titleKey: 'menu.putawayRules', milestone: 'M1' },
+      { path: '/wms/rules/turnover', titleKey: 'menu.turnoverRules', milestone: 'M4' },
+      { path: '/wms/rules/wave', titleKey: 'menu.waveRules', milestone: 'M4' },
+      { path: '/wms/rules/replenishment', titleKey: 'menu.replenishmentRules', milestone: 'M4' },
+    ],
   },
   {
     key: 'inventory',

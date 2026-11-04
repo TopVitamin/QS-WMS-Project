@@ -1,35 +1,20 @@
 import { formatFullAddress } from '@/lib/warehouse-master'
-import type { CustomerMaster, InventoryRecord, PutawayRecommendTiming } from '@/types/wms'
+import type { CustomerMaster, InventoryRecord } from '@/types/wms'
 import type { InventoryCount } from '@/types/inventory'
 import type { InboundOrder, PutawayOrder } from '@/types/inbound'
 import type { OutboundOrder, OutboundPickTask, OutboundPutback } from '@/types/outbound'
 import type { ReturnOrder } from '@/types/return'
-
-export const PUTAWAY_RECOMMEND_I18N: Record<PutawayRecommendTiming, string> = {
-  NONE: 'masterCustomer.putaway.NONE',
-  AFTER_RECEIVE: 'masterCustomer.putaway.AFTER_RECEIVE',
-  AT_PUTAWAY_SCAN: 'masterCustomer.putaway.AT_PUTAWAY_SCAN',
-}
-
-export const PUTAWAY_RECOMMEND_OPTIONS: PutawayRecommendTiming[] = [
-  'NONE',
-  'AFTER_RECEIVE',
-  'AT_PUTAWAY_SCAN',
-]
 
 export const OWNER_TYPE_I18N = {
   SELF: 'masterCustomer.ownerTypes.SELF',
   EXTERNAL: 'masterCustomer.ownerTypes.EXTERNAL',
 } as const
 
-export type CustomerMasterFormErrors = Partial<
-  Record<'name' | 'putawayRecommendTiming' | 'contactEmail', string>
->
+export type CustomerMasterFormErrors = Partial<Record<'name' | 'contactEmail', string>>
 
 export function validateCustomerMasterForm(form: CustomerMaster): CustomerMasterFormErrors {
   const errors: CustomerMasterFormErrors = {}
   if (!form.name.trim()) errors.name = 'required'
-  if (!form.putawayRecommendTiming) errors.putawayRecommendTiming = 'required'
   const email = form.contactEmail?.trim()
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.contactEmail = 'invalid'
   return errors

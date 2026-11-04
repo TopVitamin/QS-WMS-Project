@@ -90,6 +90,11 @@ export function PutawayLineCard({
           <div className="mt-1 text-sm text-muted-foreground tabular-nums">
             {t('pdaPutaway.lineMeta', { plan: line.planQty, recorded: recordedQty(order, line.lineNo) })}
           </div>
+          {line.matchedRuleCode && (
+            <div className="mt-0.5 text-xs text-muted-foreground">
+              {t('putaway.ruleShort', { code: line.matchedRuleCode, lineId: line.matchedRuleLineId })}
+            </div>
+          )}
         </div>
         <div className="shrink-0 text-right">
           <div className="text-sm text-muted-foreground">
@@ -125,7 +130,9 @@ export function PutawayPlacements({ flow, order }: { flow: PutawayFlow; order: P
             <span className="font-mono text-base font-bold">{a.locationCode}</span>
             <span className="min-w-0 flex-1 font-mono text-sm text-muted-foreground">
               <span className="block truncate">{[a.skuCode, batch].filter(Boolean).join(' · ')}</span>
-              {a.serialNos && a.serialNos.length > 0 && <span className="block break-all">{a.serialNos.join(', ')}</span>}
+              {a.serialNos && a.serialNos.length > 0 && (
+                <span className="block break-all">{a.serialNos.join(', ')}</span>
+              )}
             </span>
             <span className="text-base font-semibold tabular-nums">{a.qty}</span>
             <button

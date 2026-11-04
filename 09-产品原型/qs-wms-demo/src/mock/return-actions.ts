@@ -3,12 +3,16 @@ import { warehouseSerialStocks, serialStockId, updateSerialStocks } from '@/lib/
 import { nextDocNo } from '@/lib/doc-no'
 import { containerIdOf } from '@/lib/container-id'
 import { completeExpiryDatePair } from '@/lib/expiry-date'
-import { snapshotPutawayRecommendation, type PutawayLocationContext } from '@/lib/putaway'
+import {
+  putawayContainerTypeOf,
+  recommendLocationsForPutawayPlanLines,
+  type PutawayRuleEngineContext,
+} from '@/lib/putaway-rule-engine'
 import { receiptContainerIssue, upsertReceivingContainers } from './container-actions'
 import { balanceLog } from '@/lib/inventory-ledger'
 import { recomputeReturnOrder, returnLineUnreceived, sumReturnLines } from '@/lib/return-derive'
 import type { PutawayOrder, PutawayPlanLine } from '@/types/inbound'
-import type { InventoryLog, InventoryRecord, PutawayRecommendTiming } from '@/types/wms'
+import type { InventoryLog, InventoryRecord } from '@/types/wms'
 import {
   isReturnRejectReason,
   RETURN_REJECT_REASON,
@@ -89,6 +93,41 @@ export function isReturnSerialMismatch(
   return normalizeSerials(serialNos).some((serialNo) => !expected.has(serialNo))
 }
 
+function applyReturnRuleRecommendations(
+  order: PutawayOrder,
+  planLines: PutawayPlanLine[],
+  engineContext: PutawayRuleEngineContext,
+): PutawayPlanLine[] {
+  const results = recommendLocationsForPutawayPlanLines(
+    {
+      warehouseCode: order.warehouseCode,
+      customerId: order.customerId,
+      docType: 'RETURN_INBOUND',
+      containerType: putawayContainerTypeOf(order, engineContext.containers),
+      lines: planLines.map((line) => ({
+        lineKey: String(line.lineNo),
+        skuCode: line.skuCode,
+        qualityType: order.qualityType,
+        batchNo: line.batchNo,
+      })),
+    },
+    engineContext,
+  )
+  const byKey = new Map(results.map((result) => [result.lineKey, result]))
+  return planLines.map((line) => {
+    const result = byKey.get(String(line.lineNo))
+    if (!result) return line
+    return {
+      ...line,
+      suggestedLocationCode: result.locationCode,
+      matchedRuleCode: result.ruleCode,
+      matchedRuleLineId: result.ruleLineId,
+      matchedRuleSummary:
+        result.ruleCode && result.ruleLineId ? `${result.ruleCode} · ${result.ruleLineId}` : undefined,
+    }
+  })
+}
+
 function appendReturnPutawayPlan(
   orders: PutawayOrder[],
   input: {
@@ -106,8 +145,7 @@ function appendReturnPutawayPlan(
     batchNo?: string
     productionDate?: string
     expiryDate?: string
-    putawayRecommendTiming?: PutawayRecommendTiming
-    recommendationContext: Omit<PutawayLocationContext, 'putawayOrders'>
+    engineContext: PutawayRuleEngineContext
     at: string
   },
 ): PutawayOrder[] {
@@ -131,8 +169,6 @@ function appendReturnPutawayPlan(
   }
   if (idx >= 0) {
     const po = orders[idx]
-    const timing = po.putawayRecommendTiming ?? input.putawayRecommendTiming
-    const baseOrder = { ...po, putawayRecommendTiming: timing }
     const lines = [...po.planLines]
     const lineIdx = lines.findIndex(
       (l) =>
@@ -143,46 +179,32 @@ function appendReturnPutawayPlan(
         (l.expiryDate ?? '') === (input.expiryDate ?? ''),
     )
     if (lineIdx >= 0) lines[lineIdx] = { ...lines[lineIdx], planQty: lines[lineIdx].planQty + input.qty }
-    else {
-      const nextLine: PutawayPlanLine = { ...planLine, lineNo: lines.length + 1 }
-      lines.push(
-        snapshotPutawayRecommendation(baseOrder, nextLine, {
-          ...input.recommendationContext,
-          putawayOrders: orders,
-        }),
-      )
-    }
+    else lines.push({ ...planLine, lineNo: lines.length + 1 })
     const next = [...orders]
-    next[idx] = { ...baseOrder, planLines: lines }
+    next[idx] = { ...po, planLines: applyReturnRuleRecommendations(po, lines, input.engineContext) }
     return next
   }
   const created: PutawayOrder = {
-      putawayNo: nextDocNo(
-        'PA',
-        orders.map((o) => o.putawayNo),
-        input.at,
-      ),
-      sourceType: 'RETURN',
-      sourceNo: input.returnNo,
-      warehouseCode: input.warehouseCode,
-      customerId: input.customerId,
-      receiptNo: input.receiptNo,
-      stagingLocationCode: input.stagingLocationCode,
-      putawayRecommendTiming: input.putawayRecommendTiming,
-      containerNo: input.containerNo,
-      containerId: input.containerId,
-      qualityType: input.qualityType,
-      status: 'PENDING',
-      planLines: [{ ...planLine, lineNo: 1 }],
-      actualLines: [],
-      createdAt: input.at,
-    }
-  created.planLines = created.planLines.map((line) =>
-    snapshotPutawayRecommendation(created, line, {
-      ...input.recommendationContext,
-      putawayOrders: orders,
-    }),
-  )
+    putawayNo: nextDocNo(
+      'PA',
+      orders.map((o) => o.putawayNo),
+      input.at,
+    ),
+    sourceType: 'RETURN',
+    sourceNo: input.returnNo,
+    warehouseCode: input.warehouseCode,
+    customerId: input.customerId,
+    receiptNo: input.receiptNo,
+    stagingLocationCode: input.stagingLocationCode,
+    containerNo: input.containerNo,
+    containerId: input.containerId,
+    qualityType: input.qualityType,
+    status: 'PENDING',
+    planLines: [{ ...planLine, lineNo: 1 }],
+    actualLines: [],
+    createdAt: input.at,
+  }
+  created.planLines = applyReturnRuleRecommendations(created, created.planLines, input.engineContext)
   return [...orders, created]
 }
 
@@ -209,14 +231,16 @@ export function applyReturnReceipt(
     .map((c) => ({
       containerNo: c.bulkPiece ? undefined : c.containerNo?.trim() || undefined,
       bulkPiece: Boolean(c.bulkPiece),
-      lines: c.lines
-        .filter((l) => l.goodQty + l.defectQty + (l.rejectedQty ?? 0) > 0)
-        .map((line) => ({ ...line })),
+      lines: c.lines.filter((l) => l.goodQty + l.defectQty + (l.rejectedQty ?? 0) > 0).map((line) => ({ ...line })),
     }))
     .filter((c) => c.lines.length > 0)
 
   if (!containers.length) return { ok: false, errorKey: 'return.error.empty' }
-  const frozen = stocktakeFreezeIssue(state.inventoryCounts, order.warehouseCode, containers.flatMap((c) => c.lines.map((l) => ({ customerId: order.customerId, skuCode: l.skuCode }))))
+  const frozen = stocktakeFreezeIssue(
+    state.inventoryCounts,
+    order.warehouseCode,
+    containers.flatMap((c) => c.lines.map((l) => ({ customerId: order.customerId, skuCode: l.skuCode }))),
+  )
   if (frozen) return frozen
   if (containers.filter((c) => c.bulkPiece).length > 1) {
     return { ok: false, errorKey: 'return.error.containerDuplicated' }
@@ -306,9 +330,7 @@ export function applyReturnReceipt(
         if (mismatchInReceived) {
           return { ok: false, errorKey: 'return.error.snMismatchRejectOnly', params: { serialNo: mismatchInReceived } }
         }
-        const mismatchSerialNos = shippedSerials
-          ? rejectedSerials.filter((sn) => !originalSkuSerials.has(sn))
-          : []
+        const mismatchSerialNos = shippedSerials ? rejectedSerials.filter((sn) => !originalSkuSerials.has(sn)) : []
         if (mismatchSerialNos.length > 0 && mismatchSerialNos.length !== rejectedSerials.length) {
           return { ok: false, errorKey: 'return.error.snMismatchSeparate' }
         }
@@ -343,7 +365,8 @@ export function applyReturnReceipt(
       }
       if ((line.rejectedQty ?? 0) > 0) {
         if (!isReturnRejectReason(line.rejectReason)) return { ok: false, errorKey: 'return.error.rejectReason' }
-        if (line.rejectReason === RETURN_REJECT_REASON.OTHER && !line.rejectNote?.trim()) return { ok: false, errorKey: 'alignment.rejectNoteRequired' }
+        if (line.rejectReason === RETURN_REJECT_REASON.OTHER && !line.rejectNote?.trim())
+          return { ok: false, errorKey: 'alignment.rejectNoteRequired' }
         if ((line.rejectReason === RETURN_REJECT_REASON.SN_MISMATCH) !== hasSnMismatch) {
           return { ok: false, errorKey: 'return.error.rejectReason' }
         }
@@ -508,57 +531,51 @@ export function applyReturnReceipt(
   }
 
   let putawayOrders = state.putawayOrders
+  /** 先建档/更新本次退货容器，再计算上架规则 */
+  const nextContainers = upsertReceivingContainers(state.containers ?? [], {
+    warehouseCode: order.warehouseCode,
+    customerId: order.customerId,
+    containerNos: containers.map((c) => c.containerNo).filter((no): no is string => Boolean(no)),
+    operator: input.operator,
+    at,
+  })
+  const appendLine = (line: (typeof receiptLines)[number], qualityType: 'GOOD' | 'DEFECTIVE', qty: number) => {
+    if (qty <= 0) return
+    putawayOrders = appendReturnPutawayPlan(putawayOrders, {
+      returnNo: order.returnNo,
+      warehouseCode: order.warehouseCode,
+      customerId: order.customerId,
+      receiptNo,
+      stagingLocationCode: stagingLocation,
+      containerNo: line.containerNo,
+      containerId: line.containerId,
+      qualityType,
+      skuCode: line.skuCode,
+      qty,
+      receiptLineNo: line.lineNo,
+      batchNo: line.batchNo,
+      productionDate: line.productionDate,
+      expiryDate: line.expiryDate,
+      engineContext: {
+        putawayRules: state.putawayRules,
+        locations: state.locations,
+        inventory,
+        locationMasters: state.locationMasters,
+        zoneMasters: state.zoneMasters,
+        skuMasters: state.skuMasters,
+        putawayOrders,
+        containers: nextContainers,
+        inbounds: state.inbounds,
+        inventoryCounts: state.inventoryCounts,
+      },
+      at,
+    })
+  }
   for (const line of receiptLines) {
     upsert(line, 'GOOD', line.goodQty, line.goodSerialNos)
     upsert(line, 'DEFECTIVE', line.defectQty, line.defectSerialNos)
-    putawayOrders = appendReturnPutawayPlan(putawayOrders, {
-      returnNo: order.returnNo,
-      warehouseCode: order.warehouseCode,
-      customerId: order.customerId,
-      receiptNo,
-      stagingLocationCode: stagingLocation,
-      containerNo: line.containerNo,
-      containerId: line.containerId,
-      qualityType: 'GOOD',
-      skuCode: line.skuCode,
-      qty: line.goodQty,
-      receiptLineNo: line.lineNo,
-      batchNo: line.batchNo,
-      productionDate: line.productionDate,
-      expiryDate: line.expiryDate,
-      putawayRecommendTiming: state.customerMasters.find((m) => m.id === order.customerId)?.putawayRecommendTiming,
-      recommendationContext: {
-        locations: state.locations,
-        inventory,
-        locationMasters: state.locationMasters,
-        skuMasters: state.skuMasters,
-      },
-      at,
-    })
-    putawayOrders = appendReturnPutawayPlan(putawayOrders, {
-      returnNo: order.returnNo,
-      warehouseCode: order.warehouseCode,
-      customerId: order.customerId,
-      receiptNo,
-      stagingLocationCode: stagingLocation,
-      containerNo: line.containerNo,
-      containerId: line.containerId,
-      qualityType: 'DEFECTIVE',
-      skuCode: line.skuCode,
-      qty: line.defectQty,
-      receiptLineNo: line.lineNo,
-      batchNo: line.batchNo,
-      productionDate: line.productionDate,
-      expiryDate: line.expiryDate,
-      putawayRecommendTiming: state.customerMasters.find((m) => m.id === order.customerId)?.putawayRecommendTiming,
-      recommendationContext: {
-        locations: state.locations,
-        inventory,
-        locationMasters: state.locationMasters,
-        skuMasters: state.skuMasters,
-      },
-      at,
-    })
+    appendLine(line, 'GOOD', line.goodQty)
+    appendLine(line, 'DEFECTIVE', line.defectQty)
   }
 
   const containerNos = [...new Set(containers.map((c) => c.containerNo).filter((c): c is string => Boolean(c)))]
@@ -574,13 +591,6 @@ export function applyReturnReceipt(
     lines: receiptLines,
   }
 
-  const nextContainers = upsertReceivingContainers(state.containers ?? [], {
-    warehouseCode: order.warehouseCode,
-    customerId: order.customerId,
-    containerNos: containers.map((c) => c.containerNo).filter((no): no is string => Boolean(no)),
-    operator: input.operator,
-    at,
-  })
   return {
     ok: true,
     patch: {
@@ -619,7 +629,11 @@ export function applyReturnReceiptClose(
   })
   return {
     ok: true,
-    patch: { returnOrders: state.returnOrders.map((candidate) => candidate.returnNo === order.returnNo ? updated : candidate) },
+    patch: {
+      returnOrders: state.returnOrders.map((candidate) =>
+        candidate.returnNo === order.returnNo ? updated : candidate,
+      ),
+    },
   }
 }
 

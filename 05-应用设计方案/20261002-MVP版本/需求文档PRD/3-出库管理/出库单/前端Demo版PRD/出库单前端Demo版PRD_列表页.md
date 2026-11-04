@@ -25,7 +25,7 @@
 | --- | --- | --- | --- |
 | 创建其他出库 | 始终 | primary | 打开创建其他出库弹窗（弹窗分册 §4） |
 | OMS Mock | 始终 | outline | 打开 OMS Mock 弹窗，默认新建模式（弹窗分册 §3） |
-| 指令处理记录 | 始终 | outline | 打开处理记录弹窗（弹窗分册 §6） |
+| 指令处理记录 | 始终 | outline | 进入指令处理记录页 `/wms/outbound/messages`（弹窗分册 §6.3） |
 | 导出 | 始终 | outline + `Download` 图标 | `toast.info(t('common.exportMock'))` |
 
 页面底部不放其他链接按钮。

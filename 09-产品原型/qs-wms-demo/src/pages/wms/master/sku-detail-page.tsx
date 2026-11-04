@@ -38,9 +38,9 @@ export function SkuDetailPage() {
 
   const barcodes = useMemo(
     () =>
-      skuBarcodes.filter((b) => b.ownerCode === ownerCode && b.skuCode === skuCode).sort((a, b) =>
-        b.updatedAt.localeCompare(a.updatedAt),
-      ),
+      skuBarcodes
+        .filter((b) => b.ownerCode === ownerCode && b.skuCode === skuCode)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [skuBarcodes, ownerCode, skuCode],
   )
 
@@ -150,7 +150,9 @@ export function SkuDetailPage() {
 
       <Section title={t('masterSku.sectionForm')}>
         <Descriptions columns={4}>
-          <DescriptionItem label={t('masterSku.productForm')}>{t(PRODUCT_FORM_I18N[master.productForm])}</DescriptionItem>
+          <DescriptionItem label={t('masterSku.productForm')}>
+            {t(PRODUCT_FORM_I18N[master.productForm])}
+          </DescriptionItem>
           <DescriptionItem label={t('masterSku.isBattery')}>{yesNo(master.isBattery)}</DescriptionItem>
         </Descriptions>
       </Section>
@@ -163,9 +165,13 @@ export function SkuDetailPage() {
           <DescriptionItem label={t('masterSku.expiryEnabled')}>{yesNo(master.expiryEnabled)}</DescriptionItem>
           {master.expiryEnabled ? (
             <>
-              <DescriptionItem label={t('masterSku.shelfLifeDays')}>{master.shelfLifeDays ?? <Empty />}</DescriptionItem>
+              <DescriptionItem label={t('masterSku.shelfLifeDays')}>
+                {master.shelfLifeDays ?? <Empty />}
+              </DescriptionItem>
               <DescriptionItem label={t('masterSku.inboundDays')}>{master.inboundDays ?? <Empty />}</DescriptionItem>
-              <DescriptionItem label={t('masterSku.nearExpiryDays')}>{master.nearExpiryDays ?? <Empty />}</DescriptionItem>
+              <DescriptionItem label={t('masterSku.nearExpiryDays')}>
+                {master.nearExpiryDays ?? <Empty />}
+              </DescriptionItem>
               <DescriptionItem label={t('masterSku.expiredDays')}>{master.expiredDays ?? <Empty />}</DescriptionItem>
             </>
           ) : null}
@@ -187,7 +193,11 @@ export function SkuDetailPage() {
         title={t('masterSku.sectionBarcodes')}
         extra={
           enabled ? (
-            <Button size="sm" variant="outline" onClick={() => setBarcodeDialog({ mode: 'create', ownerCode, skuCode })}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setBarcodeDialog({ mode: 'create', ownerCode, skuCode })}
+            >
               <Plus data-icon="inline-start" />
               {t('masterSku.barcodeAdd')}
             </Button>

@@ -5,9 +5,9 @@ import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
-import { DetailOverview, DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
+import { DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
 import { TagLabel } from '@/components/biz/status-badge'
-import { SummaryCard, SummaryMetrics, SummaryProgress } from '@/components/biz/summary-card'
+import { DetailSummaryBar } from '@/components/biz/summary-card'
 import { Button } from '@/components/ui/button'
 import { outboundPickStatusMeta, pickSourceMeta, qualityMeta } from '@/config/status'
 import { lineShort, taskOwnerDoc, taskTotals } from '@/lib/outbound-derive'
@@ -46,9 +46,7 @@ export function OutboundPickTaskDetailPage() {
   )
 
   const skuCell = (code: string) => <CodeName code={code} name={sku(code)?.name} />
-  const orderLink = (no: string) => (
-    <DocNo onClick={() => navigate(`/wms/outbound/orders/${no}`)}>{no}</DocNo>
-  )
+  const orderLink = (no: string) => <DocNo onClick={() => navigate(`/wms/outbound/orders/${no}`)}>{no}</DocNo>
 
   const lineColumns = useMemo(() => {
     const col = createDataColumns<LineRow>()
@@ -56,7 +54,10 @@ export function OutboundPickTaskDetailPage() {
       col.accessor(value, { id, header, meta: { align: 'right' }, cell: ({ getValue }) => <Num value={getValue()} /> })
     return col.columns([
       col.accessor('lineNo', { header: t('outbound.ui.lineNo'), meta: { align: 'right' } }),
-      col.accessor('locationCode', { header: t('outbound.ui.location'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
+      col.accessor('locationCode', {
+        header: t('outbound.ui.location'),
+        cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
+      }),
       col.accessor('skuCode', { header: t('outbound.ui.sku'), cell: ({ getValue }) => skuCell(getValue()) }),
       col.accessor((line) => line.containerId ?? '', {
         id: 'container',
@@ -122,7 +123,11 @@ export function OutboundPickTaskDetailPage() {
         header: t('outbound.ui.location'),
         cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
       }),
-      col.accessor((r) => r.line.skuCode, { id: 'sku', header: t('outbound.ui.sku'), cell: ({ getValue }) => skuCell(getValue()) }),
+      col.accessor((r) => r.line.skuCode, {
+        id: 'sku',
+        header: t('outbound.ui.sku'),
+        cell: ({ getValue }) => skuCell(getValue()),
+      }),
       col.accessor('orderNo', { header: t('outbound.ui.no'), cell: ({ getValue }) => orderLink(getValue()) }),
       col.accessor('itemNo', { header: t('outbound.ui.orderLineNo'), meta: { align: 'right' } }),
       col.accessor('qty', {
@@ -144,7 +149,9 @@ export function OutboundPickTaskDetailPage() {
 
   return (
     <PageContainer
-      title={<DetailTitle title={t('outbound.ui.taskTitle')} code={task.no} status={outboundPickStatusMeta[task.status]} />}
+      title={
+        <DetailTitle title={t('outbound.ui.taskTitle')} code={task.no} status={outboundPickStatusMeta[task.status]} />
+      }
       actions={
         <>
           <Button variant="outline" asChild>
@@ -163,67 +170,60 @@ export function OutboundPickTaskDetailPage() {
         </>
       }
     >
-      <DetailOverview
-        aside={
-          <SummaryCard title={t('outbound.ui.pickProgress')}>
-            <SummaryProgress
-              label={t('outbound.ui.pickedQty')}
-              done={qty.picked}
-              total={qty.planned}
-              pct={qty.planned ? Math.round((qty.picked / qty.planned) * 100) : null}
+      <DetailSummaryBar
+        label={t('outbound.ui.pickProgress')}
+        done={qty.picked}
+        total={qty.planned}
+        pct={qty.planned ? Math.round((qty.picked / qty.planned) * 100) : null}
+        metrics={[
+          { label: t('outbound.ui.short'), value: qty.short, tone: qty.short ? 'orange' : undefined },
+          { label: t('outbound.ui.reported'), value: qty.reported },
+        ]}
+      />
+
+      <Section title={t('outbound.ui.basic')}>
+        <Descriptions columns={4}>
+          <DescriptionItem label={t('outbound.ui.taskSource')}>
+            <TagLabel meta={pickSourceMeta[task.source]} />
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.belongsTo')}>
+            {owner ? (
+              <DocNo onClick={() => navigate(`/wms/outbound/${owner.kind}/${owner.no}`)}>{owner.no}</DocNo>
+            ) : (
+              <Empty />
+            )}
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.owner')}>
+            <CodeName code={customerCode(task.customerId)} name={customerName(task.customerId)} />
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.warehouse')}>
+            <CodeName
+              code={task.warehouseCode}
+              name={warehouseMasters.find((w) => w.code === task.warehouseCode)?.name}
             />
-            <SummaryMetrics
-              items={[
-                { label: t('outbound.ui.planned'), value: qty.planned },
-                { label: t('outbound.ui.pickedQty'), value: qty.picked, tone: 'blue' },
-                { label: t('outbound.ui.reported'), value: qty.reported, hidden: qty.reported === 0 },
-                { label: t('outbound.ui.short'), value: qty.short, tone: 'orange', hidden: qty.short === 0 },
-              ]}
-            />
-          </SummaryCard>
-        }
-      >
-        <Section title={t('outbound.ui.basic')}>
-          <Descriptions columns={3}>
-            <DescriptionItem label={t('outbound.ui.taskSource')}>
-              <TagLabel meta={pickSourceMeta[task.source]} />
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.belongsTo')}>
-              {owner ? (
-                <DocNo onClick={() => navigate(`/wms/outbound/${owner.kind}/${owner.no}`)}>{owner.no}</DocNo>
-              ) : (
-                <Empty />
-              )}
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.owner')}>
-              <CodeName code={customerCode(task.customerId)} name={customerName(task.customerId)} />
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.warehouse')}>
-              <CodeName code={task.warehouseCode} name={warehouseMasters.find((w) => w.code === task.warehouseCode)?.name} />
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.staging')}>
-              <BizCode>{task.stagingCode}</BizCode>
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.createdAt')}>
-              <DateTime value={task.createdAt} />
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.submittedBy')}>{task.submittedBy || <Empty />}</DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.submittedAt')}>
-              <DateTime value={task.completedAt} />
-            </DescriptionItem>
-            <DescriptionItem label={t('outbound.ui.taskRemark')} className="col-span-full xl:col-span-3" multiline>
-              {task.remark || <Empty />}
-            </DescriptionItem>
-          </Descriptions>
-        </Section>
-      </DetailOverview>
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.staging')}>
+            <BizCode>{task.stagingCode}</BizCode>
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.createdAt')}>
+            <DateTime value={task.createdAt} />
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.submittedBy')}>{task.submittedBy || <Empty />}</DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.submittedAt')}>
+            <DateTime value={task.completedAt} />
+          </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.taskRemark')} className="col-span-full" multiline>
+            {task.remark || <Empty />}
+          </DescriptionItem>
+        </Descriptions>
+      </Section>
 
       <DetailTabs
         param="tab"
         items={[
           {
             value: 'lines',
-            label: t('outbound.ui.planLines'),
+            label: t('common.lineCount'),
             count: lines.length,
             content: <DataTable data={lines} columns={lineColumns} getRowId={(l) => l.id} selectable={false} />,
           },
@@ -231,7 +231,9 @@ export function OutboundPickTaskDetailPage() {
             value: 'assignments',
             label: t('outbound.ui.assignments'),
             count: assignments.length,
-            content: <DataTable data={assignments} columns={assignmentColumns} getRowId={(a) => a.id} selectable={false} />,
+            content: (
+              <DataTable data={assignments} columns={assignmentColumns} getRowId={(a) => a.id} selectable={false} />
+            ),
           },
           {
             value: 'shares',

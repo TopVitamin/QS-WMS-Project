@@ -18,7 +18,7 @@ import { findContainer } from '@/mock/container-actions'
 import { useDb, useLookups } from '@/mock/db'
 import { useCurrentWarehouse, useSettings } from '@/stores/settings'
 import type { ContainerContentLine } from '@/lib/container-derive'
-import { ContainerFormDialog, ContainerStatusDialog } from './container-dialogs'
+import { ContainerStatusDialog } from './container-dialogs'
 
 export function ContainerDetailPage() {
   const { t } = useTranslation()
@@ -33,7 +33,6 @@ export function ContainerDetailPage() {
   const inventoryAction = useDb((s) => s.inventoryAction)
   const { customerCode, customerName } = useLookups()
   const [statusOpen, setStatusOpen] = useState(false)
-  const [editOpen, setEditOpen] = useState(false)
 
   if (!container) {
     return (
@@ -68,9 +67,13 @@ export function ContainerDetailPage() {
             <Button variant="outline" asChild>
               <Link to="/wms/master/containers">{t('container.backToList')}</Link>
             </Button>
-            <Button variant="outline" onClick={() => setEditOpen(true)}>
-              <Pencil data-icon="inline-start" />
-              {t('common.edit')}
+            <Button variant="outline" asChild>
+              <Link
+                to={`/wms/master/containers/${encodeURIComponent(container.containerNo)}/edit?wh=${encodeURIComponent(container.warehouseCode)}`}
+              >
+                <Pencil data-icon="inline-start" />
+                {t('common.edit')}
+              </Link>
             </Button>
             {container.status === 'IN_STOCK' && summary.qty > 0 && (
               <Button variant="outline" asChild>
@@ -234,7 +237,6 @@ export function ContainerDetailPage() {
       </PageContainer>
 
       {statusOpen && <ContainerStatusDialog container={container} onClose={() => setStatusOpen(false)} />}
-      <ContainerFormDialog open={editOpen} container={container} onClose={() => setEditOpen(false)} />
     </>
   )
 }

@@ -8,7 +8,7 @@ import { DetailTitle, PageContainer, Panel } from '@/components/biz/page-contain
 import { ScanField, type ScanFlash } from '@/components/biz/scan-field'
 import { TagLabel } from '@/components/biz/status-badge'
 import { SummaryCard, SummaryMetrics } from '@/components/biz/summary-card'
-import { WorkbenchCurrent, WorkbenchPrompt, type WorkbenchPromptState } from '@/components/biz/workbench'
+import { WorkbenchPrompt, type WorkbenchPromptState } from '@/components/biz/workbench'
 import { Button } from '@/components/ui/button'
 import { inboundOrderStatusMeta } from '@/config/status'
 import { useConfirm } from '@/hooks/use-confirm'
@@ -17,12 +17,13 @@ import { canReceiveInbound, lineUnreceivedQty } from '@/lib/inbound-derive'
 import {
   applyReceiveDraftChange,
   defaultReceiveDraft,
+  duplicateBatchRow,
   emptyReceiveDraft,
   receiveDraftActivity,
+  stripRejectOnlyTrace,
   type InboundReceiveDraft,
   type ReceiveQtyField,
 } from '@/lib/inbound-receive'
-import { isWorkContainerUsedOnInbound } from '@/lib/inbound-receipt-container'
 import { isNewSku } from '@/lib/new-sku'
 import { cn } from '@/lib/utils'
 import { workbenchLayout as wl } from '@/lib/workbench-styles'
@@ -36,15 +37,24 @@ import {
   type WebReceiveSession,
 } from '@/stores/web-receive-session'
 import type { ReceiptContainerInput } from '@/types/inbound'
-import { InboundReceiveLineForm } from './inbound-receive-line-form'
+import { InboundReceiveLineForm, type ReceiveRowRef } from './inbound-receive-line-form'
 import { NewSkuMeasureDialog } from './new-sku-measure-dialog'
 
-/** 容器里有录入数量的 SKU */
+/** 容器里有录入数量的批次行（普通商品每个 SKU 一行） */
 const activeEdits = (box: WebReceiveBox) =>
-  Object.entries(box.edits).filter(([, edit]) => receiveDraftActivity(edit) > 0)
+  Object.entries(box.edits).flatMap(([code, rows]) =>
+    rows.filter((edit) => receiveDraftActivity(edit) > 0).map((edit) => [code, edit] as const),
+  )
+
+/** 容器里录了数量的 SKU 数 */
+const boxSkuCount = (box: WebReceiveBox) => new Set(activeEdits(box).map(([code]) => code)).size
 
 /** 容器已录件数（实收 + 拒收） */
 const boxQty = (box: WebReceiveBox) => activeEdits(box).reduce((s, [, e]) => s + receiveDraftActivity(e), 0)
+
+/** 同一 SKU 在容器里各批次行合计（可排除一行） */
+const skuQty = (box: WebReceiveBox, skuCode: string, exceptRow?: number) =>
+  (box.edits[skuCode] ?? []).reduce((s, e, i) => (i === exceptRow ? s : s + receiveDraftActivity(e)), 0)
 
 /** 切走时丢掉没录任何数量的容器，避免列表里堆空容器 */
 const dropIfEmpty = (session: WebReceiveSession, key?: string): WebReceiveBox[] =>
@@ -64,8 +74,8 @@ export function InboundOrderReceivePage() {
   const warehouseCode = useSettings((s) => s.warehouseCode)
   const operator = useSettings((s) => s.operator)
   const { getOrder, submitReceipt } = useInbound()
-  const receiptRecords = useDb((s) => s.receiptRecords)
   const bindContainer = useDb((s) => s.bindContainer)
+  const releaseEmptyContainer = useDb((s) => s.releaseEmptyContainer)
   const { customerCode, customerName, sku } = useLookups()
   const skuBarcodes = useDb((s) => s.skuBarcodes)
   const skuMasters = useDb((s) => s.skuMasters)
@@ -81,7 +91,8 @@ export function InboundOrderReceivePage() {
 
   const scanRef = useRef<HTMLInputElement>(null)
   const [scanValue, setScanValue] = useState('')
-  const [activeSku, setActiveSku] = useState<string>()
+  /** 选中的批次行（普通商品 row 恒为 0） */
+  const [activeRow, setActiveRow] = useState<ReceiveRowRef>()
   const [measureSku, setMeasureSku] = useState<string>()
   const [flash, setFlash] = useState<ScanFlash>()
   /** 最近一次操作的结果；为空时显示当前步骤的默认提示 */
@@ -105,7 +116,7 @@ export function InboundOrderReceivePage() {
     for (const line of openLines) {
       other[line.skuCode] = session.boxes
         .filter((b) => b.key !== session.activeKey)
-        .reduce((s, b) => s + receiveDraftActivity(b.edits[line.skuCode] ?? emptyReceiveDraft()), 0)
+        .reduce((s, b) => s + skuQty(b, line.skuCode), 0)
       limit[line.skuCode] = Math.max(0, lineUnreceivedQty(line) - other[line.skuCode])
     }
     return { otherQty: other, limits: limit }
@@ -122,6 +133,11 @@ export function InboundOrderReceivePage() {
   }, [session])
 
   const boxLabel = (box: WebReceiveBox) => (box.bulkPiece ? t('inbound.bulkPiece') : (box.containerNo ?? ''))
+  /** 放弃未提交的容器时，把扫描时建的空档恢复为空闲；有收货记录/库存/未完成上架时动作会自行拒绝 */
+  const releaseBox = (box: WebReceiveBox) => {
+    if (!order || !box.containerNo) return
+    releaseEmptyContainer({ warehouseCode: order.warehouseCode, containerNo: box.containerNo, inboundNo })
+  }
   /** 提示里用商品名称指认商品（作业员认名称和条码，SKU 编码是辅助） */
   const skuLabel = (code: string) => sku(code)?.name ?? code
 
@@ -145,20 +161,6 @@ export function InboundOrderReceivePage() {
     refocusScan()
   }
 
-  const defaultPrompt: WorkbenchPromptState = activeBox
-    ? { tone: 'info', title: t('inbound.receive.prompt.scanTitle'), detail: t('inbound.receive.prompt.scanDetail') }
-    : session.boxes.length
-      ? {
-          tone: 'warning',
-          title: t('inbound.receive.prompt.nextTitle'),
-          detail: t('inbound.receive.prompt.nextDetail', { count: session.boxes.length }),
-        }
-      : {
-          tone: 'warning',
-          title: t('inbound.receive.prompt.bindTitle'),
-          detail: t('inbound.receive.prompt.bindDetail'),
-        }
-
   const overPrompt = (skuCode: string, max: number): WorkbenchPromptState => ({
     tone: 'error',
     title: t('inbound.receive.prompt.overTitle', { sku: skuLabel(skuCode) }),
@@ -169,14 +171,32 @@ export function InboundOrderReceivePage() {
     }),
   })
 
-  const setActiveEdit = (skuCode: string, edit: InboundReceiveDraft | undefined) =>
+  const traceConfig = (skuCode: string) => {
+    const master = skuMasters.find((m) => m.customerId === order?.customerId && m.code === skuCode)
+    return {
+      batchEnabled: master?.batchEnabled,
+      expiryEnabled: master?.expiryEnabled,
+      snEnabled: master?.snEnabled,
+      shelfLifeDays: master?.shelfLifeDays,
+    }
+  }
+
+  /** 一条批次行可录上限：本容器可收 − 同 SKU 其他批次行 */
+  const rowLimit = (ref: ReceiveRowRef) =>
+    activeBox ? Math.max(0, (limits[ref.skuCode] ?? 0) - skuQty(activeBox, ref.skuCode, ref.row)) : 0
+
+  /** 写一条批次行；edit 为空时删掉这一行（普通商品就是清空本行） */
+  const setRowEdit = (ref: ReceiveRowRef, edit: InboundReceiveDraft | undefined) =>
     update((s) => ({
       ...s,
       boxes: s.boxes.map((b) => {
         if (b.key !== s.activeKey) return b
+        const rows = [...(b.edits[ref.skuCode] ?? [])]
+        if (edit) rows[ref.row] = edit
+        else rows.splice(ref.row, 1)
         const edits = { ...b.edits }
-        if (edit) edits[skuCode] = edit
-        else delete edits[skuCode]
+        if (rows.length) edits[ref.skuCode] = rows
+        else delete edits[ref.skuCode]
         return { ...b, edits }
       }),
     }))
@@ -189,16 +209,13 @@ export function InboundOrderReceivePage() {
       scanResult(false, { tone: 'error', title: t('inbound.receive.prompt.containerEmptyTitle') })
       return
     }
-    if (!input.bulkPiece && containerNo && isWorkContainerUsedOnInbound(receiptRecords, inboundNo, containerNo)) {
-      void block(t('inbound.receive.prompt.usedTitle', { no: containerNo }), t('inbound.receive.prompt.usedDetail'))
-      return
-    }
     if (!input.bulkPiece && containerNo) {
       const bound = bindContainer({
         warehouseCode: order.warehouseCode,
         customerId: order.customerId,
         containerNo,
         operator,
+        inboundNo,
       })
       if (!bound.ok) {
         void block(t('inbound.receive.prompt.containerBlockedTitle'), t(bound.errorKey, bound.params))
@@ -219,7 +236,7 @@ export function InboundOrderReceivePage() {
             ],
       }
     })
-    setActiveSku(undefined)
+    setActiveRow(undefined)
     const label = input.bulkPiece ? t('inbound.bulkPiece') : (containerNo ?? '')
     scanResult(
       true,
@@ -239,8 +256,9 @@ export function InboundOrderReceivePage() {
 
   /** 新增容器：当前容器留在本次收货里，扫码框回到扫箱号 */
   const startNextContainer = () => {
+    if (activeBox && activeEdits(activeBox).length === 0) releaseBox(activeBox)
     update((s) => ({ boxes: dropIfEmpty(s, s.activeKey), activeKey: undefined }))
-    setActiveSku(undefined)
+    setActiveRow(undefined)
     setScanValue('')
     setFeedback(undefined)
     refocusScan()
@@ -255,33 +273,50 @@ export function InboundOrderReceivePage() {
       })
       if (!ok) return
     }
+    releaseBox(box)
     update((s) => ({
       boxes: s.boxes.filter((b) => b.key !== box.key),
       activeKey: s.activeKey === box.key ? undefined : s.activeKey,
     }))
-    if (session.activeKey === box.key) setActiveSku(undefined)
+    if (session.activeKey === box.key) setActiveRow(undefined)
     setFeedback(undefined)
     refocusScan()
   }
 
-  const changeQty = (skuCode: string, field: ReceiveQtyField, value: number) => {
+  const rowEdit = (ref: ReceiveRowRef) => activeBox?.edits[ref.skuCode]?.[ref.row] ?? emptyReceiveDraft()
+
+  const changeQty = (ref: ReceiveRowRef, field: ReceiveQtyField, value: number) => {
     if (!activeBox) return
-    const limit = limits[skuCode] ?? 0
-    const res = applyReceiveDraftChange(activeBox.edits[skuCode] ?? emptyReceiveDraft(), field, value, limit)
+    const limit = rowLimit(ref)
+    const res = applyReceiveDraftChange(rowEdit(ref), field, value, limit)
     if (!res.ok) {
-      scanResult(false, overPrompt(skuCode, limit))
+      scanResult(false, overPrompt(ref.skuCode, limit))
       return
     }
     setFeedback(undefined)
-    setActiveEdit(skuCode, res.draft)
+    setRowEdit(ref, res.draft)
   }
 
-  const selectSku = (skuCode: string) => {
+  const selectRow = (ref: ReceiveRowRef) => {
     if (!activeBox) return
-    setActiveSku(skuCode)
-    const limit = limits[skuCode] ?? 0
+    setActiveRow(ref)
+    const limit = rowLimit(ref)
     // 首次选中按本容器可收预填良品（相当于「全部记为良品」）
-    if (!activeBox.edits[skuCode] && limit > 0) setActiveEdit(skuCode, defaultReceiveDraft(limit))
+    if (!activeBox.edits[ref.skuCode]?.[ref.row] && limit > 0) setRowEdit(ref, defaultReceiveDraft(limit))
+  }
+
+  /** 批次商品追加一条批次行，按剩余可收预填良品；数量相同的两批也各占一行 */
+  const addBatch = (skuCode: string) => {
+    if (!activeBox) return
+    const ref = { skuCode, row: activeBox.edits[skuCode]?.length ?? 0 }
+    const limit = rowLimit(ref)
+    if (limit <= 0) {
+      scanResult(false, overPrompt(skuCode, limits[skuCode] ?? 0))
+      return
+    }
+    setRowEdit(ref, defaultReceiveDraft(limit))
+    setActiveRow(ref)
+    setFeedback(undefined)
   }
 
   const resolveSkuFromScan = (raw: string) => {
@@ -311,15 +346,26 @@ export function InboundOrderReceivePage() {
       })
       return
     }
-    const limit = limits[hit] ?? 0
-    const cur = activeBox.edits[hit] ?? emptyReceiveDraft()
-    const res = applyReceiveDraftChange(cur, 'goodQty', cur.goodQty + 1, limit)
-    if (!res.ok) {
-      scanResult(false, overPrompt(hit, limit))
+    // 批次商品有多批时不猜扫的是哪一批：加到选中的那一批，没选中就先请作业员点选
+    const rows = activeBox.edits[hit] ?? []
+    const ref = activeRow?.skuCode === hit ? activeRow : rows.length <= 1 ? { skuCode: hit, row: 0 } : undefined
+    if (!ref) {
+      scanResult(false, {
+        tone: 'error',
+        title: t('inbound.receive.prompt.pickBatchTitle', { sku: skuLabel(hit), count: rows.length }),
+        detail: t('inbound.receive.prompt.pickBatchDetail'),
+      })
       return
     }
-    setActiveSku(hit)
-    setActiveEdit(hit, res.draft)
+    const limit = rowLimit(ref)
+    const cur = rowEdit(ref)
+    const res = applyReceiveDraftChange(cur, 'goodQty', cur.goodQty + 1, limit)
+    if (!res.ok) {
+      scanResult(false, overPrompt(hit, limits[hit] ?? 0))
+      return
+    }
+    setActiveRow(ref)
+    setRowEdit(ref, res.draft)
     scanResult(true, {
       tone: 'success',
       title: t('inbound.receive.prompt.bumpTitle', { sku: skuLabel(hit) }),
@@ -337,8 +383,9 @@ export function InboundOrderReceivePage() {
       variant: 'destructive',
     })
     if (!ok) return
+    session.boxes.forEach(releaseBox)
     clearSession(inboundNo)
-    setActiveSku(undefined)
+    setActiveRow(undefined)
     setFeedback(undefined)
     refocusScan()
   }
@@ -349,12 +396,33 @@ export function InboundOrderReceivePage() {
     for (const box of session.boxes) {
       const lines = activeEdits(box).filter(([code]) => openSkus.has(code))
       if (!lines.length) continue
-      const missingReason = lines.find(([, e]) => e.rejectedQty > 0 && !e.rejectReason)
+      // 同一容器同一商品两批身份相同（批次号或生产/失效日期一样）：先合并，免得提交时被当成重复收货
+      const duplicated = Object.entries(box.edits)
+        .filter(([code]) => openSkus.has(code))
+        .map(([code, rows]) => ({ code, row: duplicateBatchRow(rows, traceConfig(code)) }))
+        .find((d) => d.row >= 0)
+      if (duplicated) {
+        update((s) => ({ ...s, activeKey: box.key }))
+        setActiveRow({ skuCode: duplicated.code, row: duplicated.row })
+        scanResult(false, {
+          tone: 'error',
+          title: t('inbound.receive.prompt.batchDupTitle', {
+            box: boxLabel(box),
+            sku: skuLabel(duplicated.code),
+            n: duplicated.row + 1,
+          }),
+          detail: t('inbound.receive.prompt.batchDupDetail'),
+        })
+        return
+      }
+      const missingReason = Object.entries(box.edits)
+        .flatMap(([code, rows]) => rows.map((e, row) => ({ code, row, e })))
+        .find(({ code, e }) => openSkus.has(code) && e.rejectedQty > 0 && !e.rejectReason)
       if (missingReason) {
         // 切到出问题的容器和行，作业员直接就能补
-        const [code, edit] = missingReason
+        const { code, row, e: edit } = missingReason
         update((s) => ({ ...s, activeKey: box.key }))
-        setActiveSku(code)
+        setActiveRow({ skuCode: code, row })
         scanResult(false, {
           tone: 'error',
           title: t('inbound.receive.prompt.reasonTitle', {
@@ -369,18 +437,20 @@ export function InboundOrderReceivePage() {
       containers.push({
         containerNo: box.containerNo,
         bulkPiece: box.bulkPiece,
-        lines: lines.map(([code, e]) => ({
-          skuCode: code,
-          goodQty: e.goodQty,
-          defectQty: e.defectQty,
-          rejectedQty: e.rejectedQty,
-          rejectReason: e.rejectReason,
-          batchNo: e.batchNo?.trim() || undefined,
-          productionDate: e.productionDate || undefined,
-          expiryDate: e.expiryDate || undefined,
-          goodSerialNos: e.goodSerialNos,
-          defectSerialNos: e.defectSerialNos,
-        })),
+        lines: lines
+          .map(([code, edit]) => [code, stripRejectOnlyTrace(edit)] as const)
+          .map(([code, e]) => ({
+            skuCode: code,
+            goodQty: e.goodQty,
+            defectQty: e.defectQty,
+            rejectedQty: e.rejectedQty,
+            rejectReason: e.rejectReason,
+            batchNo: e.batchNo?.trim() || undefined,
+            productionDate: e.productionDate || undefined,
+            expiryDate: e.expiryDate || undefined,
+            goodSerialNos: e.goodSerialNos,
+            defectSerialNos: e.defectSerialNos,
+          })),
       })
     }
     if (!containers.length) {
@@ -401,16 +471,16 @@ export function InboundOrderReceivePage() {
     }
     const qty = containers.reduce((s, c) => s + c.lines.reduce((n, l) => n + l.goodQty + l.defectQty, 0), 0)
     clearSession(inboundNo)
-    setActiveSku(undefined)
-    scanResult(true, {
-      tone: 'success',
-      title: t('inbound.receive.prompt.submittedTitle', { count: containers.length, qty }),
-      detail: t('inbound.receive.prompt.submittedDetail'),
-    })
+    setActiveRow(undefined)
+    toast.success(t('inbound.receive.prompt.submittedTitle', { count: containers.length, qty }))
+    setFeedback(undefined)
+    setFlash((f) => ({ ok: true, key: (f?.key ?? 0) + 1 }))
+    setScanValue('')
+    refocusScan()
+
     const updated = getOrder(inboundNo)
     if (!updated?.items.some((line) => lineUnreceivedQty(line) > 0)) {
-      // 整单收完要离开作业台，结果只能用 toast 带到列表页
-      toast.success(t('inbound.receive.submittedMany', { count: containers.length }))
+      // 整单收完离开作业台，带到列表页
       toast.success(t('inbound.receive.doneAll'))
       navigate(backToList)
     }
@@ -443,44 +513,55 @@ export function InboundOrderReceivePage() {
         <div className={wl.grid}>
           <Panel className={wl.main}>
             {/* 单头上下文：作业只需要知道货主和还剩多少，柜号、运单号等去详情看 */}
-            <div className="flex flex-wrap items-center gap-x-8 gap-y-1 text-base">
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="text-sm text-muted-foreground">{t('common.customer')}</span>
-                <CodeName code={customerCode(order.customerId)} name={customerName(order.customerId)} />
-              </span>
-              <span className="flex items-baseline gap-2">
-                <span className="text-sm text-muted-foreground">{t('inbound.receive.summarySkuKinds')}</span>
-                <Num value={openLines.length} className="text-xl font-semibold" />
-              </span>
-              <span className="flex items-baseline gap-2">
-                <span className="text-sm text-muted-foreground">{t('inbound.receive.summaryRemainTotal')}</span>
-                <Num value={remainTotal} className="text-xl font-semibold" />
-              </span>
-            </div>
+            <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 text-base">
+              <div className="flex flex-wrap items-center gap-x-8 gap-y-1">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="text-sm text-muted-foreground">{t('common.customer')}</span>
+                  <CodeName code={customerCode(order.customerId)} name={customerName(order.customerId)} />
+                </span>
+                <span className="flex items-baseline gap-2">
+                  <span className="text-sm text-muted-foreground">{t('inbound.receive.summarySkuKinds')}</span>
+                  <Num value={openLines.length} className="text-xl font-semibold" />
+                </span>
+                <span className="flex items-baseline gap-2">
+                  <span className="text-sm text-muted-foreground">{t('inbound.receive.summaryRemainTotal')}</span>
+                  <Num value={remainTotal} className="text-xl font-semibold" />
+                </span>
+              </div>
 
-            <WorkbenchPrompt prompt={feedback ?? defaultPrompt} />
-
-            {activeBox && (
-              <WorkbenchCurrent
-                icon={activeBox.bulkPiece ? Package : Box}
-                label={t('inbound.receive.currentContainer')}
-                extra={
-                  <Button variant="outline" className="h-10 px-4 text-base" onClick={startNextContainer}>
-                    <Plus data-icon="inline-start" />
+              {activeBox && (
+                <div className="flex items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 px-3.5 py-1.5">
+                  <div className="flex items-center gap-2">
+                    {activeBox.bulkPiece ? (
+                      <Package className="size-5 text-primary shrink-0" />
+                    ) : (
+                      <Box className="size-5 text-primary shrink-0" />
+                    )}
+                    <span className="text-xs text-muted-foreground">{t('inbound.receive.currentContainer')}</span>
+                    {activeBox.bulkPiece ? (
+                      <span className="text-base font-bold text-foreground">{t('inbound.bulkPiece')}</span>
+                    ) : (
+                      <BizCode className="text-lg font-bold text-foreground">{activeBox.containerNo}</BizCode>
+                    )}
+                    <span className="text-xs text-muted-foreground">
+                      ({t('inbound.receive.boxSummary', { skus: boxSkuCount(activeBox), qty: boxQty(activeBox) })})
+                    </span>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2.5 text-xs bg-background hover:bg-muted"
+                    onClick={startNextContainer}
+                  >
+                    <Plus className="size-3.5" data-icon="inline-start" />
                     {t('inbound.receive.addContainer')}
                   </Button>
-                }
-              >
-                {activeBox.bulkPiece ? (
-                  t('inbound.bulkPiece')
-                ) : (
-                  <BizCode className="text-2xl">{activeBox.containerNo}</BizCode>
-                )}
-                <span className="ml-3 text-base font-normal text-muted-foreground">
-                  {t('inbound.receive.boxSummary', { skus: activeEdits(activeBox).length, qty: boxQty(activeBox) })}
-                </span>
-              </WorkbenchCurrent>
-            )}
+                </div>
+              )}
+            </div>
+
+            {/* 仅在错误报错时动态展示，平时无常驻干扰 */}
+            {feedback?.tone === 'error' && <WorkbenchPrompt prompt={feedback} />}
 
             <div className="flex flex-wrap items-center gap-3">
               <ScanField
@@ -489,7 +570,10 @@ export function InboundOrderReceivePage() {
                 className="min-w-64 flex-1"
                 placeholder={activeBox ? t('inbound.receive.scanSku') : t('inbound.receive.containerPlaceholder')}
                 value={scanValue}
-                onChange={setScanValue}
+                onChange={(val) => {
+                  setScanValue(val)
+                  if (feedback?.tone === 'error') setFeedback(undefined)
+                }}
                 onEnter={onScan}
               />
               {!activeBox && (
@@ -511,40 +595,46 @@ export function InboundOrderReceivePage() {
               )}
             </div>
 
-            <InboundReceiveLineForm
-              lines={openLines}
-              edits={activeBox?.edits ?? {}}
-              limits={limits}
-              activeSku={activeSku}
-              containerReady={containerReady}
-              onSelectSku={selectSku}
-              onQtyChange={changeQty}
-              onReasonChange={(code, reason) => {
-                if (!activeBox) return
-                setActiveEdit(code, { ...(activeBox.edits[code] ?? emptyReceiveDraft()), rejectReason: reason })
-                setFeedback(undefined)
-              }}
-              onMetaChange={(code, patch) => {
-                if (!activeBox) return
-                setActiveEdit(code, { ...(activeBox.edits[code] ?? emptyReceiveDraft()), ...patch })
-                setFeedback(undefined)
-              }}
-              onClear={(code) => setActiveEdit(code, undefined)}
-              onEnterDone={refocusScan}
-              skuName={(code) => sku(code, order?.customerId)?.name}
-              skuBarcode={(code) => sku(code, order?.customerId)?.barcode}
-              skuConfig={(code) => {
-                const master = skuMasters.find((m) => m.customerId === order?.customerId && m.code === code)
-                return {
-                  batchEnabled: master?.batchEnabled,
-                  expiryEnabled: master?.expiryEnabled,
-                  snEnabled: master?.snEnabled,
-                  shelfLifeDays: master?.shelfLifeDays,
-                }
-              }}
-              isNewSku={(code) => isNewSku(newSkuRecords, order?.customerId ?? '', code)}
-              onGoMeasure={(code) => setMeasureSku(code)}
-            />
+            {activeBox ? (
+              <InboundReceiveLineForm
+                lines={openLines}
+                edits={activeBox.edits}
+                limits={limits}
+                active={activeRow}
+                containerReady={containerReady}
+                onSelectRow={selectRow}
+                onQtyChange={changeQty}
+                onReasonChange={(ref, reason) => {
+                  setRowEdit(ref, { ...rowEdit(ref), rejectReason: reason })
+                  setFeedback(undefined)
+                }}
+                onMetaChange={(ref, patch) => {
+                  setRowEdit(ref, { ...rowEdit(ref), ...patch })
+                  setFeedback(undefined)
+                }}
+                onClear={(ref) => {
+                  setRowEdit(ref, undefined)
+                  if (activeRow?.skuCode === ref.skuCode && activeRow.row >= ref.row) setActiveRow(undefined)
+                }}
+                onAddBatch={addBatch}
+                onEnterDone={refocusScan}
+                skuName={(code) => sku(code, order?.customerId)?.name}
+                skuBarcode={(code) => sku(code, order?.customerId)?.barcode}
+                skuConfig={traceConfig}
+                isNewSku={(code) => isNewSku(newSkuRecords, order?.customerId ?? '', code)}
+                onGoMeasure={(code) => setMeasureSku(code)}
+              />
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border/70 bg-muted/15 py-24 text-center">
+                <div className="rounded-full bg-muted/60 p-4 text-muted-foreground/60 mb-3">
+                  <Box className="size-10" />
+                </div>
+                <div className="text-lg font-semibold text-foreground">{t('inbound.receive.bindContainerFirst')}</div>
+                <div className="mt-1 max-w-md text-sm text-muted-foreground">
+                  {t('inbound.receive.bindContainerFirstHint')}
+                </div>
+              </div>
+            )}
 
             <NewSkuMeasureDialog
               open={!!measureSku}
@@ -656,7 +746,7 @@ function ContainerItem({
           </div>
           <div className="truncate text-sm text-muted-foreground">
             {lines.length
-              ? t('inbound.receive.boxSummary', { skus: lines.length, qty })
+              ? t('inbound.receive.boxSummary', { skus: boxSkuCount(box), qty })
               : t('inbound.receive.boxEmpty')}
             {rejected > 0 && (
               <span className="text-destructive"> · {t('inbound.receive.boxRejected', { count: rejected })}</span>

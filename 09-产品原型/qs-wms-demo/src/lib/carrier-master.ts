@@ -6,6 +6,11 @@ export function carrierDetailPath(code: string): string {
   return `/wms/master/carriers/${encodeURIComponent(code)}`
 }
 
+/** 渠道详情：与承运商、仓库等基础资料一致，查看走独立详情页，不用弹窗 */
+export function channelDetailPath(code: string): string {
+  return `/wms/master/channels/${encodeURIComponent(code)}`
+}
+
 export function carrierShortDisplay(c: Pick<CarrierMaster, 'name' | 'shortName'>): string {
   const short = c.shortName?.trim()
   return short || c.name
@@ -38,10 +43,7 @@ export function validateCarrierMasterForm(
   return errors
 }
 
-export function createEmptyCarrierForm(): Omit<
-  CarrierMaster,
-  'createdAt' | 'createdBy' | 'updatedAt' | 'updatedBy'
-> {
+export function createEmptyCarrierForm(): Omit<CarrierMaster, 'createdAt' | 'createdBy' | 'updatedAt' | 'updatedBy'> {
   return {
     code: '',
     name: '',

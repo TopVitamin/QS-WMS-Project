@@ -17,4 +17,3 @@ payload.contactName	货主	联系人	否	业务联系人
 payload.contactPhone	货主	联系电话	否	含国家区号
 payload.contactEmail	货主	联系邮箱	否	业务邮箱
 payload.upstreamOwnerId	货主	上游货主标识	是	上游系统内唯一
-payload.putawayRecommendTiming	货主	上架推荐时机	否	AT_PUTAWAY_SCAN｜AFTER_RECEIVE｜NONE

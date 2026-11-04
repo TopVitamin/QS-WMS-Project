@@ -9,6 +9,7 @@ import { DetailTitle, PageContainer, Section } from '@/components/biz/page-conta
 import { usageStatusMeta } from '@/config/status'
 import { useLocationMasterStatusToggle } from '@/hooks/use-location-master-status'
 import {
+  effectiveAllowMixedLot,
   locationEditPath,
   parseLocationWarehouse,
   PRODUCT_FORM_I18N,
@@ -97,9 +98,7 @@ export function LocationDetailPage() {
           <DescriptionItem label={t('masterLocation.warehouseCode')}>
             <CodeName code={location.warehouseCode} name={warehouse?.name} />
           </DescriptionItem>
-          <DescriptionItem label={t('masterLocation.zoneType')}>
-            {t(ZONE_TYPE_I18N[location.zoneType])}
-          </DescriptionItem>
+          <DescriptionItem label={t('masterLocation.zoneType')}>{t(ZONE_TYPE_I18N[location.zoneType])}</DescriptionItem>
           <DescriptionItem label={t('masterLocation.code')}>
             <BizCode>{location.code}</BizCode>
           </DescriptionItem>
@@ -132,6 +131,12 @@ export function LocationDetailPage() {
         <Descriptions columns={4}>
           <DescriptionItem label={t('masterLocation.productForms')} className="col-span-full xl:col-span-3">
             {productFormsLabel}
+          </DescriptionItem>
+          <DescriptionItem label={t('masterLocation.mixedLot')}>
+            {t(effectiveAllowMixedLot(location, zone) ? 'masterLocation.mixedLotAllow' : 'masterLocation.mixedLotDeny')}
+            <span className="text-muted-foreground">
+              {t(location.allowMixedLot === undefined ? 'masterLocation.mixedLotFromZone' : 'masterLocation.mixedLotOwn')}
+            </span>
           </DescriptionItem>
         </Descriptions>
       </Section>

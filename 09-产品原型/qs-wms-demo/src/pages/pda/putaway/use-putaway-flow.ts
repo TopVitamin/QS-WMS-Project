@@ -55,6 +55,8 @@ export function usePutawayFlow() {
       putawayOrders: s.putawayOrders,
       locationMasters: s.locationMasters,
       skuMasters: s.skuMasters,
+      zoneMasters: s.zoneMasters,
+      inventoryCounts: s.inventoryCounts,
     }
   }, [])
 
@@ -157,7 +159,12 @@ export function usePutawayFlow() {
         variant: 'destructive',
       })
       if (!ok) return
-      const res = removePutawayLine({ putawayNo: order.putawayNo, actualLineNo: line.lineNo, operator, terminal: 'PDA' })
+      const res = removePutawayLine({
+        putawayNo: order.putawayNo,
+        actualLineNo: line.lineNo,
+        operator,
+        terminal: 'PDA',
+      })
       if (!res.ok) void notice(t('pdaPutaway.undo'), t(res.errorKey))
     },
     [confirm, notice, operator, removePutawayLine, t],

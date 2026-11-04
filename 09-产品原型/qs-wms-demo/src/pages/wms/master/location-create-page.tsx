@@ -54,6 +54,7 @@ export function LocationCreatePage() {
         bay: next.bay?.trim() || undefined,
         level: next.level?.trim() || undefined,
         productForms: next.productForms,
+        allowMixedLot: next.allowMixedLot,
         occupyingCustomerId: undefined,
       }),
     backTo: (next) => locationDetailPath(next.warehouseCode, next.code.trim()),

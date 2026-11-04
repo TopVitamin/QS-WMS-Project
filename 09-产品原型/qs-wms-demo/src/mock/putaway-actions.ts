@@ -32,6 +32,74 @@ function nextActualLineNo(order: PutawayOrder): number {
   return order.actualLines.reduce((max, a) => Math.max(max, a.lineNo), 0) + 1
 }
 
+function sameLooseDimension(a: InventoryRecord, b: InventoryRecord): boolean {
+  return (
+    a.warehouseCode === b.warehouseCode &&
+    a.locationCode === b.locationCode &&
+    a.customerId === b.customerId &&
+    a.skuCode === b.skuCode &&
+    a.qualityType === b.qualityType &&
+    (a.batchNo ?? '') === (b.batchNo ?? '') &&
+    (a.productionDate ?? '') === (b.productionDate ?? '') &&
+    (a.expiryDate ?? '') === (b.expiryDate ?? '')
+  )
+}
+
+/**
+ * 容器拆散后，其库存转散件。若目标库位已有同维度的散件行，不能只清 containerId
+ * 留下两条完全相同的批次库存行；把数量并入已有行，并让本次上架的加项流水指向并入后的行。
+ * 原行保留为 0 数量，历史流水的 inventoryId 仍然有效。
+ */
+function mergeReleasedContainerRows(
+  inventory: InventoryRecord[],
+  logs: InventoryLog[],
+  containerId: string,
+): void {
+  inventory
+    .filter((row) => row.containerId === containerId && row.onHandQty > 0)
+    .forEach((row) => {
+      /** 已分配行不并入，避免出库任务指向的库存行被删除或换 id */
+      if ((row.allocatedQty ?? 0) > 0) {
+        row.containerId = undefined
+        return
+      }
+      const target = inventory.find(
+        (candidate) =>
+          candidate !== row &&
+          !candidate.containerId &&
+          candidate.onHandQty > 0 &&
+          sameLooseDimension(candidate, row),
+      )
+      if (!target) {
+        row.containerId = undefined
+        return
+      }
+      const targetBefore = target.onHandQty
+      target.onHandQty += row.onHandQty
+      target.lockedQty += row.lockedQty
+      target.allocatedQty = (target.allocatedQty ?? 0) + (row.allocatedQty ?? 0)
+      target.serialNos = [...new Set([...(target.serialNos ?? []), ...(row.serialNos ?? [])])]
+
+      let running = targetBefore
+      logs
+        .filter((log) => log.inventoryId === row.id && log.qtyChange > 0)
+        .forEach((log) => {
+          log.inventoryId = target.id
+          log.beforeQty = running
+          log.afterQty = running + log.qtyChange
+          running += log.qtyChange
+        })
+
+      row.onHandQty = 0
+      row.lockedQty = 0
+      row.allocatedQty = 0
+      row.containerId = undefined
+    })
+  inventory.forEach((row) => {
+    if (row.containerId === containerId) row.containerId = undefined
+  })
+}
+
 /**
  * 保存落位：追加或累加一条未提交的实际上架明细；只记进度，不动库存（上架单主PRD 第三节）。
  * 定位键是「目标库位 + 应上架行号」，不能只按 SKU 合并不同批次行。
@@ -43,7 +111,11 @@ export function applySavePutawayLine(
   const found = findOpenOrder(state, input.putawayNo)
   if ('errorKey' in found) return { ok: false, errorKey: found.errorKey }
   const order = found
-  const frozen = stocktakeFreezeIssue(state.inventoryCounts, order.warehouseCode, order.planLines.map((l) => ({ customerId: order.customerId, skuCode: l.skuCode })))
+  const frozen = stocktakeFreezeIssue(
+    state.inventoryCounts,
+    order.warehouseCode,
+    order.planLines.map((l) => ({ customerId: order.customerId, skuCode: l.skuCode })),
+  )
   if (frozen) return frozen
   if (!Number.isInteger(input.qty) || input.qty <= 0) return { ok: false, errorKey: 'error.qtyInvalid' }
   const planLine = order.planLines.find((l) => l.lineNo === input.planLineNo)
@@ -69,7 +141,7 @@ export function applySavePutawayLine(
       return { ok: false, errorKey: 'pdaPutaway.error.serialNotInStock' }
     }
   }
-  const locationError = validatePutawayLocation(order, input.locationCode, state)
+  const locationError = validatePutawayLocation(order, input.locationCode, state, planLine)
   if (locationError) return { ok: false, errorKey: locationError }
   const locationCode = findLocation(state.locations, order.warehouseCode, input.locationCode)!.code
 
@@ -118,15 +190,22 @@ export function applyRemovePutawayLine(
  * 写库存流水；上架单已完成；来源入库单已上架＝已提交上架单合计并重算状态（上架单主PRD 第三节）。
  */
 export function applySubmitPutawayOrder(state: SeedData, input: { putawayNo: string; operator: string }): PatchResult {
-  const found = findOpenOrder(state, input.putawayNo)
-  if ('errorKey' in found) return { ok: false, errorKey: found.errorKey }
-  const order = found
-  const frozen = stocktakeFreezeIssue(state.inventoryCounts, order.warehouseCode, order.planLines.map((l) => ({ customerId: order.customerId, skuCode: l.skuCode })))
+  const existing = state.putawayOrders.find((p) => p.putawayNo === input.putawayNo)
+  if (!existing) return { ok: false, errorKey: 'pdaPutaway.error.orderNotFound' }
+  /** 重复提交返回原结果，不重复移库、不重复写流水（上架单主PRD R09、AC14） */
+  if (existing.status === 'COMPLETED') return { ok: true, order: existing }
+  const order = existing
+  const frozen = stocktakeFreezeIssue(
+    state.inventoryCounts,
+    order.warehouseCode,
+    order.planLines.map((l) => ({ customerId: order.customerId, skuCode: l.skuCode })),
+  )
   if (frozen) return frozen
   if (order.actualLines.length === 0 || !isFullyRecorded(order))
     return { ok: false, errorKey: 'pdaPutaway.error.planMismatch' }
   for (const line of order.actualLines) {
-    const locationError = validatePutawayLocation(order, line.locationCode, state)
+    const plan = order.planLines.find((candidate) => candidate.lineNo === line.planLineNo)
+    const locationError = validatePutawayLocation(order, line.locationCode, state, plan)
     if (locationError) return { ok: false, errorKey: locationError }
   }
 
@@ -229,6 +308,9 @@ export function applySubmitPutawayOrder(state: SeedData, input: { putawayNo: str
     logs.push(plus)
   }
 
+  /** 合并容器拆散行时可能改写之前的加项流水，复制一份历史流水再合并，避免直接改输入状态 */
+  const allLogs = [...state.inventoryLogs.map((log) => ({ ...log })), ...logs]
+
   const next: PutawayOrder = {
     ...order,
     status: 'COMPLETED',
@@ -247,24 +329,27 @@ export function applySubmitPutawayOrder(state: SeedData, input: { putawayNo: str
     const currentLocations = new Set(currentRows.map((r) => r.locationCode))
     if (!pendingContainerPutaway && currentLocations.size > 1) {
       // 文档定义拆散后原容器已释放；未选择目标容器的库存转为散件。
-      inventory.forEach((r) => {
-        if (r.containerId === containerId) r.containerId = undefined
-      })
+      mergeReleasedContainerRows(inventory, allLogs, containerId)
     }
   }
   /** 来源业务进度：入库单或退货单，二者只更新对应来源 */
   const inbounds =
     order.sourceType === 'INBOUND'
-      ? state.inbounds.map((o) =>
-          o.inboundNo === order.sourceNo ? { ...syncInboundPutawayFromOrders(o, putawayOrders), updatedAt: ts } : o,
-        )
+      ? state.inbounds.map((o) => {
+          if (o.inboundNo !== order.sourceNo) return o
+          const synced = syncInboundPutawayFromOrders(o, putawayOrders)
+          /**
+           * 最后一张上架单提交才让入库单变为已完成；完成时间取本次上架提交时间。
+           * sync 内部按旧 updatedAt 推完成时间，这里必须覆盖，否则会落在最后一次收货时间。
+           */
+          const completedNow = synced.status === 'COMPLETED' && o.status !== 'COMPLETED'
+          return { ...synced, updatedAt: ts, ...(completedNow ? { completedAt: ts } : {}) }
+        })
       : state.inbounds
   const returnOrders =
     order.sourceType === 'RETURN'
       ? state.returnOrders.map((o) =>
-          o.returnNo === order.sourceNo
-            ? syncReturnPutawayFromOrders(o, putawayOrders, state.returnReceipts)
-            : o,
+          o.returnNo === order.sourceNo ? syncReturnPutawayFromOrders(o, putawayOrders, state.returnReceipts) : o,
         )
       : state.returnOrders
   return {
@@ -275,7 +360,7 @@ export function applySubmitPutawayOrder(state: SeedData, input: { putawayNo: str
       inventory,
       inbounds,
       returnOrders,
-      inventoryLogs: [...state.inventoryLogs, ...logs],
+      inventoryLogs: allLogs,
       serialStocks: updateSerialStocks(state, logs),
       containers: syncPutawayContainers(state.containers ?? [], next, input.operator, ts, putawayOrders, inventory),
     },
@@ -298,6 +383,10 @@ export function applyConfirmPutawayEntry(
   state: SeedData,
   input: { putawayNo: string; placements: PutawayPlacementInput[]; operator: string },
 ): PatchResult & { failedIndex?: number } {
+  const existing = state.putawayOrders.find((p) => p.putawayNo === input.putawayNo)
+  if (!existing) return { ok: false, errorKey: 'pdaPutaway.error.orderNotFound' }
+  /** 已完成单重复确认返回原结果（上架单主PRD R09） */
+  if (existing.status === 'COMPLETED') return { ok: true, order: existing }
   let next = state
   for (const [index, placement] of input.placements.entries()) {
     const saved = applySavePutawayLine(next, { putawayNo: input.putawayNo, ...placement })

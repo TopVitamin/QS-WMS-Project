@@ -1,6 +1,8 @@
 import type { PutawayOrder, PutawayPlanLine } from '@/types/inbound'
+import { effectiveAllowMixedLot } from '@/lib/location-master'
 import type { InventoryRecord, Location, LocationMaster, ProductFormFactor, SkuMaster } from '@/types/wms'
 import { compareLocation } from './outbound-pick-route'
+import { countingStocktake } from './stocktake-freeze'
 
 /** 上架单是否还在作业中（未提交） */
 export function isPutawayOrderOpen(order: PutawayOrder): boolean {
@@ -103,29 +105,24 @@ export interface PutawayLocationContext {
   putawayOrders: PutawayOrder[]
   locationMasters?: LocationMaster[]
   skuMasters?: SkuMaster[]
+  /** 上架规则与筛选容器类型所需的主数据；老调用可省略 */
+  putawayRules?: import('@/types/putaway-rule').PutawayRule[]
+  containers?: import('@/types/wms').ContainerMaster[]
+  inbounds?: import('@/types/inbound').InboundOrder[]
+  zoneMasters?: import('@/types/wms').ZoneMaster[]
+  inventoryCounts?: import('@/types/inventory').InventoryCount[]
 }
 
-/** AFTER_RECEIVE 在单据生成时冻结推荐；AT_PUTAWAY_SCAN 在打开作业时实时计算。 */
+/**
+ * 上架单生成时冻结的推荐库位快照；不在打开作业时按货主配置重算。
+ * 没有推荐库位的行由现场扫任一合法库位。
+ */
 export function putawayRecommendationForLine(
-  order: PutawayOrder,
+  _order: PutawayOrder,
   line: PutawayPlanLine,
-  ctx: PutawayLocationContext,
+  _ctx: PutawayLocationContext,
 ): string | undefined {
-  if (order.putawayRecommendTiming === 'NONE') return undefined
-  if (order.putawayRecommendTiming === 'AFTER_RECEIVE') return line.suggestedLocationCode
-  if (order.putawayRecommendTiming === 'AT_PUTAWAY_SCAN') return suggestPutawayLocation(order, line.skuCode, ctx)
-  // 兼容尚未保存推荐方式的历史种子/本地数据。
-  return line.suggestedLocationCode ?? suggestPutawayLocation(order, line.skuCode, ctx)
-}
-
-/** 在生成上架单或追加新的应上架行时，按当时的货主配置保存推荐快照。 */
-export function snapshotPutawayRecommendation(
-  order: PutawayOrder,
-  line: PutawayPlanLine,
-  ctx: PutawayLocationContext,
-): PutawayPlanLine {
-  if (order.putawayRecommendTiming !== 'AFTER_RECEIVE') return line
-  return { ...line, suggestedLocationCode: suggestPutawayLocation(order, line.skuCode, ctx) }
+  return line.suggestedLocationCode
 }
 
 function comparePutawayLocation(a: string, b: string, warehouseCode: string, ctx: PutawayLocationContext): number {
@@ -139,7 +136,11 @@ function comparePutawayLocation(a: string, b: string, warehouseCode: string, ctx
   return compareLocation(a, b)
 }
 
-function productFormOf(order: PutawayOrder, skuCode: string, ctx: PutawayLocationContext): ProductFormFactor | undefined {
+function productFormOf(
+  order: PutawayOrder,
+  skuCode: string,
+  ctx: PutawayLocationContext,
+): ProductFormFactor | undefined {
   return ctx.skuMasters?.find((m) => m.customerId === order.customerId && m.code === skuCode)?.productForm
 }
 
@@ -151,9 +152,7 @@ function formFitsLocation(
 ): boolean {
   if (!skuCode) return true
   const productForm = productFormOf(order, skuCode, ctx)
-  const location = ctx.locationMasters?.find(
-    (l) => l.warehouseCode === order.warehouseCode && l.code === locationCode,
-  )
+  const location = ctx.locationMasters?.find((l) => l.warehouseCode === order.warehouseCode && l.code === locationCode)
   return !productForm || !location?.productForms.length || location.productForms.includes(productForm)
 }
 
@@ -162,6 +161,7 @@ export function validatePutawayLocation(
   order: PutawayOrder,
   code: string,
   ctx: PutawayLocationContext,
+  line?: PutawayPlanLine,
 ): string | null {
   const location = findLocation(ctx.locations, order.warehouseCode, code)
   if (!location) return 'pdaPutaway.error.locationNotFound'
@@ -169,11 +169,91 @@ export function validatePutawayLocation(
   if (location.type === 'STAGING') return 'pdaPutaway.error.staging'
   if (location.type === 'EXCEPTION') return 'pdaPutaway.error.exception'
   if (!fitsQuality(order, location)) {
-    return order.qualityType === 'DEFECTIVE'
-      ? 'pdaPutaway.error.defectOnly'
-      : 'pdaPutaway.error.goodToDefect'
+    return order.qualityType === 'DEFECTIVE' ? 'pdaPutaway.error.defectOnly' : 'pdaPutaway.error.goodToDefect'
   }
+
+  const master = ctx.locationMasters?.find(
+    (candidate) => candidate.warehouseCode === order.warehouseCode && candidate.code === location.code,
+  )
+  if (master?.status === 'DISABLED') return 'pdaPutaway.error.locationDisabled'
+  if (master?.occupyingCustomerId && master.occupyingCustomerId !== order.customerId) {
+    return 'pdaPutaway.error.otherOwner'
+  }
+  const zoneCode = master?.zoneCode ?? location.zone
+  const zone = ctx.zoneMasters?.find(
+    (candidate) => candidate.warehouseCode === order.warehouseCode && candidate.code === zoneCode,
+  )
+  if (zone?.status === 'DISABLED') return 'pdaPutaway.error.locationDisabled'
+
+  if (line && !formFitsLocation(order, line.skuCode, location.code, ctx)) {
+    return 'pdaPutaway.error.productForm'
+  }
+
   if (occupiedByOtherOwner(order, location.code, ctx.inventory, ctx.putawayOrders)) return 'pdaPutaway.error.otherOwner'
+
+  const openActualRows = ctx.putawayOrders
+    .filter((candidate) => candidate.warehouseCode === order.warehouseCode && candidate.status !== 'COMPLETED')
+    .flatMap((candidate) =>
+      candidate.actualLines
+        .filter((actual) => !actual.submitted && actual.locationCode === location.code)
+        .map((actual) => ({
+          customerId: candidate.customerId,
+          skuCode: actual.skuCode,
+          qualityType: candidate.qualityType,
+          batchNo: candidate.planLines.find((plan) => plan.lineNo === actual.planLineNo)?.batchNo,
+        })),
+    )
+  const inventoryRows = ctx.inventory
+    .filter(
+      (row) => row.warehouseCode === order.warehouseCode && row.locationCode === location.code && row.onHandQty > 0,
+    )
+    .map((row) => ({
+      customerId: row.customerId,
+      skuCode: row.skuCode,
+      qualityType: row.qualityType,
+      batchNo: row.batchNo,
+    }))
+  const rows = [...inventoryRows, ...openActualRows]
+
+  const skuMaster = line
+    ? ctx.skuMasters?.find((candidate) => candidate.customerId === order.customerId && candidate.code === line.skuCode)
+    : undefined
+  const isBattery = skuMaster?.isBattery === true
+  if (line) {
+    if (isBattery && zone?.batteryAllowed !== true) return 'pdaPutaway.error.batteryZoneRequired'
+    if (!isBattery && zone?.batteryAllowed === true) return 'pdaPutaway.error.batteryZoneReserved'
+  }
+  if (zone?.allowMixedQuality !== true && rows.some((row) => row.qualityType !== order.qualityType)) {
+    return 'pdaPutaway.error.mixedQuality'
+  }
+  const allowMixedSku = zone?.allowMixedSku ?? location.type !== 'PICK'
+  if (line && !allowMixedSku && rows.some((row) => row.skuCode !== line.skuCode)) {
+    return 'pdaPutaway.error.mixedSku'
+  }
+  const allowMixedLot = effectiveAllowMixedLot(master, zone)
+  if (
+    line &&
+    skuMaster?.batchEnabled &&
+    !allowMixedLot &&
+    rows.some(
+      (row) =>
+        row.customerId === order.customerId &&
+        row.skuCode === line.skuCode &&
+        (row.batchNo ?? '') !== (line.batchNo ?? ''),
+    )
+  ) {
+    return 'pdaPutaway.error.batchMismatch'
+  }
+
+  const frozen = ctx.inventory.some(
+    (row) =>
+      row.warehouseCode === order.warehouseCode &&
+      row.locationCode === location.code &&
+      row.onHandQty > 0 &&
+      countingStocktake(ctx.inventoryCounts ?? [], order.warehouseCode, row.customerId, row.skuCode),
+  )
+  if (frozen) return 'pdaPutaway.error.frozen'
+
   return null
 }
 
@@ -186,16 +266,17 @@ export function suggestPutawayLocation(
   skuCode: string | undefined,
   ctx: PutawayLocationContext,
 ): string | undefined {
-  const usable = (code: string) => validatePutawayLocation(order, code, ctx) === null && formFitsLocation(order, skuCode, code, ctx)
+  const usable = (code: string) =>
+    validatePutawayLocation(order, code, ctx) === null && formFitsLocation(order, skuCode, code, ctx)
   const sameStock = ctx.inventory
     .filter(
-    (r) =>
-      r.warehouseCode === order.warehouseCode &&
-      r.customerId === order.customerId &&
-      (!skuCode || r.skuCode === skuCode) &&
-      r.qualityType === order.qualityType &&
-      r.onHandQty > 0 &&
-      usable(r.locationCode),
+      (r) =>
+        r.warehouseCode === order.warehouseCode &&
+        r.customerId === order.customerId &&
+        (!skuCode || r.skuCode === skuCode) &&
+        r.qualityType === order.qualityType &&
+        r.onHandQty > 0 &&
+        usable(r.locationCode),
     )
     .sort((a, b) => comparePutawayLocation(a.locationCode, b.locationCode, order.warehouseCode, ctx))[0]
   if (sameStock) return sameStock.locationCode
@@ -206,7 +287,9 @@ export function suggestPutawayLocation(
         l.warehouseCode === order.warehouseCode &&
         l.type === emptyType &&
         usable(l.code) &&
-        !ctx.inventory.some((r) => r.warehouseCode === order.warehouseCode && r.locationCode === l.code && r.onHandQty > 0),
+        !ctx.inventory.some(
+          (r) => r.warehouseCode === order.warehouseCode && r.locationCode === l.code && r.onHandQty > 0,
+        ),
     )
     .sort((a, b) => comparePutawayLocation(a.code, b.code, order.warehouseCode, ctx))[0]
   return empty?.code

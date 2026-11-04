@@ -5,6 +5,7 @@ import { nextDocNo } from '@/lib/doc-no'
 import { countingStocktake, expiryLevel, isLiveOutbound, stockKey, warehouseLocalDate } from '@/lib/inventory-derive'
 import { balanceLog, pairLogs, reservedLog } from '@/lib/inventory-ledger'
 import { deriveOutboundOrderStatus } from '@/lib/outbound-derive'
+import { comparePickLocation } from '@/lib/outbound-pick-route'
 import { effectiveFbaParentNo, fbaContainerIssue, fbaPalletHasActiveChildContent, type FbaContainerIssue } from '@/lib/outbound-container'
 import { bindOutboundContainers } from './container-actions'
 import type { SeedData } from './seed'
@@ -320,7 +321,7 @@ export function applyOutboundAction(
       .sort(
         (a, b) =>
           (a.expiryDate ?? '9999').localeCompare(b.expiryDate ?? '9999') ||
-          a.locationCode.localeCompare(b.locationCode),
+          comparePickLocation(a.locationCode, b.locationCode, s.locationMasters, warehouse),
       )
   const addLine = (t: OutboundPickTask, r: InventoryRecord, share: PickShare, incrementAllocation = true) => {
     let l = t.lines.find((l) => l.inventoryId === r.id && l.shortageQty === 0)
