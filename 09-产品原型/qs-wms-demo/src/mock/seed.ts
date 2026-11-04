@@ -27,6 +27,15 @@ import type {
   WarehouseMaster,
 } from '@/types/wms'
 import { createInboundDemoBundle } from './inbound-seed'
+import {
+  createLectureContainerSeeds,
+  createLectureInboundBundle,
+  createLectureInboundMessages,
+  createLectureNewSkuRecords,
+  createLectureSkuBarcodes,
+  createLectureSkuMasters,
+  createLectureSkus,
+} from './inbound-lecture-seed'
 import { createNewSkuSeed, createUnclaimedSeed } from './inbound-extra-seed'
 import { createReturnSeed } from './return-seed'
 import { createLocationMasters } from './location-masters'
@@ -254,8 +263,13 @@ export interface SeedData extends OutboundData, ReturnData {
 export function createSeedData(): SeedData {
   const customerMasters = createCustomerMasters()
   const customersList = customerMastersToLegacy(customerMasters)
-  const skus = buildSkus()
-  const { skuMasters, skuBarcodes } = createSkuMasters(customers, skus)
+  const baseSkus = buildSkus()
+  const { skuMasters, skuBarcodes } = createSkuMasters(customers, baseSkus)
+  /** 第7讲演示商品单独维护，避免被旧 skus 投影覆盖掉批次、SN、电池等仓内属性 */
+  const lectureSkus = createLectureSkus()
+  const skus = [...baseSkus, ...lectureSkus]
+  skuMasters.push(...createLectureSkuMasters())
+  skuBarcodes.push(...createLectureSkuBarcodes())
   const zoneMasters = createZoneMasters()
   const locationMasters = createLocationMasters()
   const putawayRules = createPutawayRules()
@@ -275,20 +289,27 @@ export function createSeedData(): SeedData {
   const inventory: InventoryRecord[] = []
   const inventoryLogs: InventoryLog[] = []
   const inboundBundle = createInboundDemoBundle()
-  const inbounds: InboundOrder[] = [...inboundBundle.inbounds]
-  const receiptRecords = inboundBundle.receiptRecords.map((receipt) => ({
+  const lectureBundle = createLectureInboundBundle()
+  const allInboundBundle = {
+    inbounds: [...inboundBundle.inbounds, ...lectureBundle.inbounds],
+    receiptRecords: [...inboundBundle.receiptRecords, ...lectureBundle.receiptRecords],
+    putawayOrders: [...inboundBundle.putawayOrders, ...lectureBundle.putawayOrders],
+    inboundExceptions: [...inboundBundle.inboundExceptions, ...lectureBundle.inboundExceptions],
+  }
+  const inbounds: InboundOrder[] = [...allInboundBundle.inbounds]
+  const receiptRecords = allInboundBundle.receiptRecords.map((receipt) => ({
     ...receipt,
     lines: receipt.lines.map((line) => ({
       ...line,
       containerId: line.containerId ?? containerIdOf(receipt.warehouseCode, line.containerNo),
     })),
   }))
-  const putawayOrders = inboundBundle.putawayOrders.map((order) => ({
+  const putawayOrders = allInboundBundle.putawayOrders.map((order) => ({
     ...order,
     containerId: order.containerId ?? containerIdOf(order.warehouseCode, order.containerNo),
   }))
-  const inboundExceptions = [...inboundBundle.inboundExceptions]
-  const inboundMessages: import('@/types/inbound').InboundMessage[] = []
+  const inboundExceptions = [...allInboundBundle.inboundExceptions]
+  const inboundMessages: import('@/types/inbound').InboundMessage[] = createLectureInboundMessages()
   const inboundResults: InboundResult[] = inbounds
     .filter((o) => o.status === 'COMPLETED')
     .map((o) => ({
@@ -304,7 +325,7 @@ export function createSeedData(): SeedData {
       })),
       at: o.completedAt ?? o.updatedAt,
     }))
-  const newSkuRecords = createNewSkuSeed()
+  const newSkuRecords = [...createNewSkuSeed(), ...createLectureNewSkuRecords()]
   const unclaimedRecords = createUnclaimedSeed()
   const auditLogs: AuditLog[] = []
 
@@ -432,6 +453,8 @@ export function createSeedData(): SeedData {
           batchNo: line.batchNo,
           productionDate: line.productionDate,
           expiryDate: line.expiryDate,
+          /** SN 商品已收未上架时，序列号也要留在暂存库存上，上架提交才跟着移到目标位 */
+          serialNos: qualityType === 'GOOD' ? line.goodSerialNos : line.defectSerialNos,
         })
       })
     })
@@ -529,7 +552,8 @@ export function createSeedData(): SeedData {
     stockMoves: [],
     auditLogs,
     masterMessages: [],
-    containers: [],
+    /** 先放入空闲/停用/已释放容器样例，再由收货和上架记录回放生成作业容器 */
+    containers: createLectureContainerSeeds(),
   }
   beforeOutbound.containers = createContainerSeed(beforeOutbound)
   const withOutbound = playOutboundSeedFlows(beforeOutbound)

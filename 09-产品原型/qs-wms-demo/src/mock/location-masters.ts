@@ -38,6 +38,10 @@ export function createLocationMasters(): LocationMaster[] {
     location('US-LA-01', 'Z-PICK', 'PICK', 'P-B-04', ['SMALL']),
     location('US-LA-01', 'Z-PICK', 'PICK', 'P-B-05', ['SMALL']),
     location('US-LA-01', 'Z-PICK', 'PICK', 'P-B-06', ['SMALL']),
+    location('US-LA-01', 'Z-PICK', 'PICK', 'P-B-07', ['SMALL'], '第7讲：同品批次锚点（A002）'),
+    location('US-LA-01', 'Z-PICK', 'PICK', 'P-B-08', ['SMALL'], '第7讲：同品锚点（A003）'),
+    location('US-LA-01', 'Z-PICK', 'PICK', 'P-B-09', ['SMALL'], '第7讲：SN 同品锚点（A006）'),
+    location('US-LA-01', 'Z-PICK', 'PICK', 'P-B-10', ['SMALL'], '第7讲：同品批次锚点（A002）'),
     {
       ...location('US-LA-01', 'Z-PICK', 'PICK', 'P-B-OFF', [], '停用样例'),
       status: 'DISABLED',

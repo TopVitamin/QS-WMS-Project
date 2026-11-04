@@ -1332,8 +1332,8 @@ export const useDb = create<DbState>()(
     {
       name: 'qs-wms-demo-db',
       // 修改 seed.ts 或数据结构后把版本号 +1，并按本次变更决定迁移旧数据或重建种子。
-      /** 36：按品质库存与仓库级SN台账；37：容器库存维度；38：库存明细生产日期按唯一原始证据回填；39：上架规则接管推荐库位；40：移除候选库位限制条件，改为系统硬约束；41：方式4改为最近一次上架库位，库区增加混放/电池策略。 */
-      version: 41,
+      /** 36：按品质库存与仓库级SN台账；37：容器库存维度；38：库存明细生产日期按唯一原始证据回填；39：上架规则接管推荐库位；40：移除候选库位限制条件，改为系统硬约束；41：方式4改为最近一次上架库位，库区增加混放/电池策略；42：第7讲入库串讲演示数据。 */
+      version: 42,
       migrate: (_persisted: unknown, fromVersion: number) => {
         if (fromVersion < 36) {
           if (typeof localStorage !== 'undefined' && !localStorage.getItem('qs-wms-demo-db-before-inventory-v36')) {
@@ -1350,7 +1350,8 @@ export const useDb = create<DbState>()(
         // 39：推荐口径从货主配置改为上架规则，旧单的推荐快照需要按新规则重算
         // 40：规则行移除候选库位限制条件，需要按新种子重建
         // 41：方式4改最近一次上架库位，库区增加混放/电池策略
-        if (fromVersion < 41) return createSeedData() as unknown as typeof _persisted
+        // 42：补第7讲入库串讲演示数据，需要按新种子重建
+        if (fromVersion < 42) return createSeedData() as unknown as typeof _persisted
         return persisted as typeof _persisted
       },
       partialize: (s) => ({

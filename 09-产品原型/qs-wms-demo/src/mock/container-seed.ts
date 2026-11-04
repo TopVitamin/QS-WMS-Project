@@ -1,9 +1,26 @@
-import type { ContainerMaster } from '@/types/wms'
+import type { ContainerMaster, ContainerType } from '@/types/wms'
 import type { SeedData } from './seed'
 import { syncPutawayContainers } from './container-actions'
 
 const keyOf = (warehouseCode: string, containerNo: string) =>
   `${warehouseCode}|${containerNo.trim().toUpperCase()}`
+
+/** 容器号前缀决定类型：托、笼车、袋、包裹，其余按箱处理 */
+function containerTypeOf(containerNo: string): ContainerType {
+  const no = containerNo.trim().toUpperCase()
+  if (no.startsWith('PLT-')) return 'PALLET'
+  if (no.startsWith('CAGE-')) return 'CAGE'
+  if (no.startsWith('BAG-')) return 'BAG'
+  if (no.startsWith('PKG-')) return 'PACKAGE'
+  return 'CARTON'
+}
+
+const defaultCapacityByType: Partial<
+  Record<ContainerType, Pick<ContainerMaster, 'maxPieces' | 'maxWeightKg' | 'maxVolumeM3'>>
+> = {
+  PALLET: { maxPieces: 800, maxWeightKg: 600, maxVolumeM3: 1.8 },
+  CAGE: { maxPieces: 240, maxWeightKg: 300, maxVolumeM3: 1.2 },
+}
 
 /**
  * 预建 FBA 演示用空箱，并从已有收货、上架和复核记录回放容器档案：
@@ -48,7 +65,7 @@ export function createContainerSeed(seed: SeedData): ContainerMaster[] {
       put({
         warehouseCode: receipt.warehouseCode,
         containerNo: line.containerNo,
-        containerType: 'CARTON',
+        containerType: containerTypeOf(line.containerNo),
         source: 'EXTERNAL_LABEL',
         customerId: receipt.customerId,
         status: 'PUTAWAYING',
@@ -69,7 +86,7 @@ export function createContainerSeed(seed: SeedData): ContainerMaster[] {
     put({
       warehouseCode: order.warehouseCode,
       containerNo: order.containerNo,
-      containerType: 'CARTON',
+      containerType: containerTypeOf(order.containerNo),
       source: 'EXTERNAL_LABEL',
       customerId: order.customerId,
       status: !submitted ? 'PUTAWAYING' : locations.length > 1 ? 'RELEASED' : 'IN_STOCK',
@@ -120,5 +137,9 @@ export function createContainerSeed(seed: SeedData): ContainerMaster[] {
     'C-A01': { maxPieces: 1000, maxWeightKg: 200, maxVolumeM3: 4 },
     'C-B02': { maxPieces: 1200, maxWeightKg: 240, maxVolumeM3: 5 },
   }
-  return [...map.values()].map((c) => ({ ...c, ...(capacity[c.containerNo] ?? {}) }))
+  return [...map.values()].map((c) => ({
+    ...c,
+    ...(c.maxPieces || c.maxWeightKg || c.maxVolumeM3 ? {} : (defaultCapacityByType[c.containerType] ?? {})),
+    ...(capacity[c.containerNo] ?? {}),
+  }))
 }
