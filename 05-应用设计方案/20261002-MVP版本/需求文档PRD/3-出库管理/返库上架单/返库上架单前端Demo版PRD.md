@@ -90,7 +90,7 @@
 | 字段 | 控件 | 默认 | 校验（不过则红字写在表单底部左侧） |
 | --- | --- | --- | --- |
 | 应返库行 * | `OptionSelect`（跨 2 列），选项为剩余大于 0 的行，按建议库位排序，文案 `#行号 · 商品 · 批次 · 品质 · 剩余 n` | 第一条 | 未选：`returnLineFirst` |
-| 目标库位 * | `Input`；与建议库位不同时 hint 为 `ActionLink`「建议 X，点此填入」 | 本行建议库位 | 空：`targetRequired`；保存时转大写；不合规由动作返回 `outbound.error.target` |
+| 目标库位 * | `Input`；与建议库位不同时 hint 为 `ActionLink`「建议 X，点此填入」 | 本行建议库位 | 空：`targetRequired`；保存时转大写；不合规由动作返回原因：不良品放错 `returnDefectOnly`、良品放进隔离库位 `returnGoodToDefect`、带电不符 `returnBattery`，其他 `target` |
 | 本次数量 * | `Input type=number`；hint「剩余 n」 | 本行剩余 | 正整数：`qtyInvalid`；超剩余：`returnOver` |
 | 序列号 | `Textarea`（整行），仅SN行；可选 | 默认空，实际逐件核实时每行一个 | 填写后条数须等于本次数量：`serialCount`；不在本行或重复由动作拒绝 |
 

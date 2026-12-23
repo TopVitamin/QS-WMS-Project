@@ -32,7 +32,7 @@
 | `customerId` | 货主 | 查询 |
 | `quality` | 品质 | 查询 |
 | `location` | 库位 | 查询 |
-| `batch` | 批次号 | 查询 |
+| `batch` | 产品批号 | 查询 |
 | `sn` | 完整 SN | 查询 |
 | `log` | 当前打开详情的内部流水 id | 打开／关闭详情 |
 
@@ -56,7 +56,7 @@
 | 6 | 货主 | advanced | `select` | 精确匹配货主 id | `common.selectPlaceholder` | 全部 + 当前货主资料；默认 `FILTER_ALL` |
 | 7 | 品质 | advanced | `select` | 精确匹配 | `common.selectPlaceholder` | 全部／良品／不良品；默认 `FILTER_ALL` |
 | 8 | 库位 | advanced | `input` | 包含匹配库位编码 | `inventory.stock.locationPlaceholder` | 空串 |
-| 9 | 批次 | advanced | `input` | 包含匹配批次号 | `inventory.stock.batchPlaceholder` | 空串 |
+| 9 | 批次 | advanced | `input` | 包含匹配产品批号 | `inventory.stock.batchPlaceholder` | 空串 |
 | 10 | SN | advanced | `input` | 完整 SN 精确匹配，不区分大小写 | `inventory.logs.serialPlaceholder` | 空串；不做前缀或模糊匹配 |
 
 **流水类型选项**（与字段清单闭集一致，按此顺序）：
@@ -204,7 +204,8 @@
 | 货主 | Code-Name | `-` | 货主编码 + 名称 |
 | 商品 | Code-Name | `-` | SKU 编码 + 名称 |
 | 库位 | 编码 | `-` | `SKU订单预占` 为空 |
-| 批次号 | 文本 | `-` | `SKU订单预占`、非批次商品为空 |
+| WMS批次号 | 文本 | `-` | 收货确认时按收货明细行生成；`SKU订单预占`、非批次商品为空 |
+| 产品批号 | 文本 | `-` | 现场采集的外部批次；`SKU订单预占`、非批次商品为空 |
 | 品质状态 | 标签 | `-` | 良品／不良品；订单预占固定良品 |
 | 关联库存明细号 | 文本 | `-` | 实际数量流水关联库存明细；订单预占为空；**当前实现未展示，待实现** |
 
@@ -328,7 +329,7 @@
 | 文件 | 作用 |
 | --- | --- |
 | `09-产品原型/qs-wms-demo/src/mock/inventory-seed.ts` | `openingLedger()` 把收货记录、已完成上架单、出库单初始预占回放成流水；`playInventorySeedFlows()` 通过 `SUBMIT_MOVE`、`CONVERT_QUALITY`、`CREATE_STOCKTAKE`、`SAVE_COUNTS`、`ADD_COUNT_LINE`、`CONFIRM_STOCKTAKE`、`CANCEL_STOCKTAKE` 等真实动作生成流水 |
-| `09-产品原型/qs-wms-demo/src/mock/seed.ts` | 基础库存、收货记录、上架单、出库单、盘点单与移库单种子 |
+| `09-产品原型/qs-wms-demo/src/mock/seed.ts` | 基础库存、收货记录、上架单、出库单、盘点单与移库作业种子 |
 | `09-产品原型/qs-wms-demo/src/mock/inventory-actions.test.ts` | 成对流水、幂等、盘点调整等动作断言 |
 
 **量化要求（每个仓库至少）**：

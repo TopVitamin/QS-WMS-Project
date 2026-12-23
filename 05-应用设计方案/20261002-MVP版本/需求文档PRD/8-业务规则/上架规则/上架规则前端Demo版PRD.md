@@ -18,9 +18,8 @@
 | --- | --- | --- | --- | --- |
 | 一级菜单 | `key: 'businessRules'`, `titleKey: 'menu.businessRules'` | 业务规则 | Business Rules | — |
 | 二级菜单 1 | `/wms/rules/putaway`, `titleKey: 'menu.putawayRules'` | 上架规则 | Putaway Rules | 已实现（可点击、可操作） |
-| 二级菜单 2 | `/wms/rules/turnover`, `titleKey: 'menu.turnoverRules'` | 库存周转规则 | Turnover Rules | 未实现（路由落 `UnderConstructionPage` 建设中占位） |
-| 二级菜单 3 | `/wms/rules/wave`, `titleKey: 'menu.waveRules'` | 波次规则 | Wave Rules | 未实现（路由落 `UnderConstructionPage` 建设中占位） |
-| 二级菜单 4 | `/wms/rules/replenish`, `titleKey: 'menu.replenishRules'` | 补货规则 | Replenishment Rules | 未实现（路由落 `UnderConstructionPage` 建设中占位） |
+| 二级菜单 2 | `/wms/rules/turnover`, `titleKey: 'menu.allocationRules'` | 出库分配规则（原库存周转规则） | Outbound Allocation Rules | 演示版：配置 + 试算，路由落 `allocation-rule-page`；正式拣货分配引擎后置 |
+| 二级菜单 3 | `/wms/rules/wave`, `titleKey: 'menu.waveRules'` | 波次规则 | Wave Rules | 演示版 |
 
 ### 1.2 页面路由表（`src/router.tsx` & `src/config/page-tabs.ts`）
 
@@ -30,7 +29,6 @@
 | `/wms/rules/putaway/new` | `pages/wms/rules/putaway-rule-create-page.tsx` | `PageContainer` + 规则头信息 `Panel`（4列）+ 规则明细行 `Panel` |
 | `/wms/rules/putaway/:code` | `pages/wms/rules/putaway-rule-detail-page.tsx` | `PageContainer` + `DetailTitle` + 规则头信息 `Panel`（4列）+ 规则明细行 `Panel` + `MasterAuditPanel` |
 | `/wms/rules/putaway/:code/edit` | `pages/wms/rules/putaway-rule-edit-page.tsx` | 同新增；规则编码与所属仓库只读 |
-| `/wms/rules/turnover`、`/wms/rules/wave`、`/wms/rules/replenish` | 复用建设中占位组件 | 显示「功能建设中」占位提示 |
 
 ---
 
@@ -125,7 +123,7 @@ export interface PutawayRule {
 
 | 区域 | 字段 | 控件 | 匹配逻辑 | placeholder key |
 | --- | --- | --- | --- | --- |
-| 常显 1 | 所属仓库 | `OptionSelect`（四仓＋全部，默认顶栏当前仓库） | 精确 | `common.selectPlaceholder` |
+| 常显 1 | 所属仓库 | `OptionSelect`（五仓＋全部，默认顶栏当前仓库） | 精确 | `common.selectPlaceholder` |
 | 常显 2 | 规则编码/名称 | `Input` | 包含（匹配 `code` 或 `name`） | `putawayRule.filters.keywordPlaceholder` |
 | 常显 3 | 绑定货主 | `OptionSelect`（含「全部」） | 包含该 `customerId` 或仓库默认 | `common.selectPlaceholder` |
 | 常显 4 | 适用范围 | `OptionSelect`（全部／仓库默认／货主专属） | `customerIds.length === 0` vs `> 0` | `common.selectPlaceholder` |
@@ -202,7 +200,7 @@ export interface PutawayRule {
 
 ## 七、预置种子数据（`src/mock/seeds/putaway-rules.ts`）
 
-为四仓预置开箱即用的上架规则，确保现有入库／退货走查案例（如美西仓 `PA-20261011-0001` 等）与模拟测试都有丰富、可验证的规则支撑：
+为五仓预置开箱即用的上架规则，确保现有入库／退货走查案例（如美西仓 `PA-20261011-0001` 等）与模拟测试都有丰富、可验证的规则支撑：
 
 | 规则编码 | 规则名称 | 所属仓库 | 绑定货主 | 预置规则明细行摘要（规则行ID + 优先级） |
 | --- | --- | --- | --- | --- |

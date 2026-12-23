@@ -19,7 +19,7 @@
 
 渠道**新增/编辑**用 **`ChannelFormDialog`**（`pages/wms/master/channel-form-dialog.tsx`），由列表页与承运商详情页挂载；**查看走独立详情页** `/wms/master/channels/:code`，`page-tabs.ts` 注册详情页签。
 
-数据范围：全部渠道，四仓共用，不按当前仓库过滤。
+数据范围：全部渠道，五仓共用，不按当前仓库过滤。
 
 默认排序：最后修改时间降序；`pageSize=20`。
 

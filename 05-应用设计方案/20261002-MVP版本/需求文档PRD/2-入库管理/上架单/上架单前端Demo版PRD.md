@@ -2,7 +2,7 @@
 
 > 用途：在 `qs-wms-demo` 实现[《上架单主PRD》](上架单主PRD.md)的**管理端查询与 Web 端上架**；说明路由、组件、派生规则、Mock 与走查。不重复业务规则与验收表。
 > 布局依据：[《上架单页面骨架》](上架单页面骨架.md)。字段依据：[《上架单（详细稿）》](../../../字段清单合集/02-入库管理/上架单/上架单（详细稿）.tsv)。PDA 保存与提交见[《PDA上架前端Demo版PRD》](../../7-PDA作业端/上架作业/PDA上架前端Demo版PRD.md)，PDA、Web 端上架读写同一份 `putawayOrders`，共用保存、撤销、提交动作。
-> 版本：WMS-V0.4｜日期：2026-10-21｜状态：演示已走查（2026-10-21）。V0.2 走查修订：管理端不展示「已录」、按 `planLineNo` 派生。V0.3：详情改为与入库单相同的「概览卡 + 多页签」并增加操作日志页签；新增 Web 端上架录入页（第六节）。V0.4（2026-10-21）：Web 端上架改为作业台（第六节），商品列与收货作业台共用组件。
+> 版本：WMS-V0.5｜日期：2026-11-05｜状态：演示已走查。V0.2 走查修订：管理端不展示「已录」、按 `planLineNo` 派生。V0.3：详情改为与入库单相同的「概览卡 + 多页签」并增加操作日志页签；新增 Web 端上架录入页（第六节）。V0.4（2026-10-21）：Web 端上架改为作业台（第六节），商品列与收货作业台共用组件。V0.5（2026-11-05）：应上架明细整单提交后清空；实际上架明细商品成组、改为实际上架库位、补 WMS批次号/产品批号/生产日期/失效日期、去掉序列号。
 
 **样式与组件**：[《QS-WMS 前端设计与开发规范》](../../../../../09-产品原型/qs-wms-demo/docs/02-设计规范.md)、[《业务组件与主数据页面》](../../../../../09-产品原型/qs-wms-demo/docs/03-业务组件与主数据页面.md)。**布局与占位须符合[需求文档 PRD / AGENTS.md](../../AGENTS.md)「布局硬规则」一节**。列表参照 `inbound-order-list-page.tsx`（StatusTabs + 双 Panel），详情参照 `inbound-order-detail-page.tsx`（概览卡 + 多页签）；子表列共用 `putaway-line-columns.tsx`。
 
@@ -89,26 +89,34 @@ PDA 的 `savePutawayLine` 按 `planLineNo` 定位、`removePutawayLine` 按实�
 
 ### StatusTabs
 
-`ALL`、`PENDING`、`PUTAWAYING`、`COMPLETED`，标签用 `putawayOrderStatusMeta`；计数取 filters 之后的数据。URL 可带 `?status=`，切换页签不重置筛选。
+`ALL`、`OPEN`（未上完 = 待上架 + 上架中，等得最久的在前）、`PENDING`、`PUTAWAYING`、`COMPLETED`，状态页签用 `putawayOrderStatusMeta`；计数取 filters 之后的数据。URL 可带 `?status=`，切换页签不重置筛选。
 
 ### DataTable
 
 `selectable={false}`；默认 `createdAt` 降序；`pageSize=20`。
 
-| # | 列 | 展示 | meta |
-| --- | --- | --- | --- |
-| 1 | 上架单号 | `<DocNo>` → 详情 | `pin: 'left'` |
-| 2 | 单据状态 | `<StatusBadge>` | — |
-| 3 | 品质 | `<StatusBadge>`（`qualityMeta`） | — |
-| 4 | 来源业务 | `<TagLabel>` | 默认隐藏 |
-| 5 | 来源单号 | 入库来源 `<DocNo>` → 入库单详情；退货来源纯文本 | — |
-| 6 | 容器号 | `<BizCode>`；空值显示 `putaway.noContainer`（无容器收货） | — |
-| 7 | 货主 | 编码小字 + 名称 | truncate |
-| 8 | SKU数 | `<Num>` | `align: 'right'` |
-| 9～11 | 应上架、已上架、待上架 | `<Num>` | `align: 'right'`；待上架为应上架−已上架 |
-| 12 | 创建时间 | `<DateTime>` | 可排序 |
-| 13 | 提交时间 | `<DateTime>`（空值自动显示 `-`） | 可排序 |
-| 14 | 操作 | 见下 | `pin: 'right'` |
+默认列按仓库类型分两套（`columnsKey` 为 `putaway-domestic`／`putaway-overseas`）。「默认显示」的写法与入库单列表相同。
+
+| 列 | 展示 | 默认显示 |
+| --- | --- | --- |
+| 上架单号 | `<DocNo>` → 详情；`pin: 'left'`，不可隐藏 | 两类仓库 |
+| 状态、品质 | `<StatusBadge>` | 两类仓库 |
+| 来源业务 | `<TagLabel>` | 列设置 |
+| 来源单号 | 入库来源 `<DocNo>` → 入库单详情；退货来源 → 退货单详情 | 两类仓库 |
+| 作业容器 | `<BizCode>`；空值显示 `putaway.noContainer`（无容器收货） | 两类仓库 |
+| 货主 | `<CodeName>`，过长截断 | 两类仓库 |
+| 商品 × 数量 | `<GoodsCell>`，数量取应上架 | 两类仓库 |
+| 容器类型 | 箱、托、包裹 | 两类仓库 |
+| 父容器 | `<BizCode>` | 列设置 |
+| 从哪里搬 | 来源暂存库位 | 两类仓库 |
+| 推荐库区 | 按推荐库位归出的库区 | 两类仓库 |
+| 推荐库位 | `<ListCell>` | 列设置 |
+| 已等待 | `<StagedFor>`：从收货生成上架单算起，提交后为空 | 两类仓库 |
+| 产品批号、供应商 | `<ListCell>`、文本 | 国内仓 |
+| SKU 种类 | `<Num>`，右对齐 | 列设置 |
+| 应上架、已上架、待上架数量 | `<Num>`，右对齐；待上架为应上架 − 已上架 | 两类仓库 |
+| 创建时间、提交时间 | `<DateTime>`，可排序；空值为 `-` | 两类仓库 |
+| 操作 | 见下；`pin: 'right'` | 两类仓库 |
 
 行操作：
 
@@ -139,7 +147,7 @@ PDA 的 `savePutawayLine` 按 `planLineNo` 定位、`removePutawayLine` 按实�
 
 | 区块 | 内容 |
 | --- | --- |
-| 左：`Section`「基本信息」+ `Descriptions columns={3}` | 品质（`TagLabel`）、来源业务、来源单号（入库来源 `<DocNo>` 跳入库单详情）、货主（`CodeName`）、仓库（`CodeName`）、来源收货记录号、作业容器（空为「无容器收货」）、来源暂存库位、创建时间、提交人、提交时间、备注（`col-span-3`） |
+| 左：`Section`「基本信息」+ `Descriptions columns={3}` | 品质（`TagLabel`）、来源业务、来源单号（入库来源 `<DocNo>` 跳入库单详情）、货主（`CodeName`）、仓库（`CodeName`）、来源收货记录号、作业容器（空为「无容器收货」）、容器类型、父容器、从哪里搬（来源暂存库位）、推荐库区、已等待、总重量、总体积、供应商、采购订单号、创建时间、提交人、提交时间、备注（`col-span-3`） |
 | 右：`SummaryCard`「上架进度」 | `SummaryProgress` 上架进度（green，`已上架/应上架`，只有 0% 或 100%）；`SummaryMetrics`：SKU 种类、应上架、已上架（green）、待上架（orange，已完成单隐藏） |
 
 单号与状态已在标题里，基本信息不再重复。不展示「已录」。
@@ -148,19 +156,20 @@ PDA 的 `savePutawayLine` 按 `planLineNo` 定位、`removePutawayLine` 按实�
 
 | 页签 | 列 |
 | --- | --- |
-| 应上架明细 | 行号、收货明细行号、商品编码、商品条码、商品名称、批次号、生产日期、失效日期、应上架数量、推荐库位、命中规则（展示 `matchedRuleCode · matchedRuleLineId`，如 `PR-USW-ANKR · R01`） |
-| 实际上架明细 | 行号、应上架行号、商品编码、批次号（按应上架行带出）、目标库位、上架数量、序列号、商品名称；空表文案 `putaway.noActualLines` |
+| 应上架明细 | 商品（SKU 编码 + 条码 + 名称成组）、WMS批次号、产品批号、生产日期、失效日期、应上架数量、推荐库位、命中规则（展示 `matchedRuleCode · matchedRuleLineId`，如 `PR-USW-ANKR · R01`）；只显示尚未提交上架的行，整单提交后清空 |
+| 实际上架明细 | 商品（SKU 编码 + 条码 + 名称成组）、已上架数量、实际上架库位、WMS批次号、产品批号、生产日期、失效日期；空表文案 `putaway.noActualLines` |
 | 操作日志 | 操作时间、操作、操作人、说明；取 `auditLogs` 中 `refType = 'PUTAWAY'` 且 `refNo` 为本单的记录（保存落位、撤销落位、提交上架），两端操作都在这里 |
 
 - 列定义写在 `putaway-line-columns.tsx`，详情页与入库单详情里的上架单抽屉共用；日志列写在 `audit-log-columns.tsx`，与入库单详情共用。
-- 序列号列：详情页显示 `textLink`「查看(n)」，打开 `DetailSheet` 列出序列号；入库单详情的上架单抽屉里只显示条数（不再叠抽屉）。
+- 应上架明细只保留「应上架数量－已提交上架数量」大于 0 的行；已保存未提交不算上架，整单提交后清空。
+- 上架不采集序列号：应上架、实际上架明细都不显示 SN 列；SN 在收货环节采集，上架只承接库存行。
 - 未找到单据或不属当前仓：空态「未找到上架单」+「返回列表」。
 
 本页不调用保存、撤销、提交动作；PDA 或录入页提交后按 `useDb` 订阅自动刷新。
 
 ### 入库单详情里的上架单抽屉
 
-`inbound-putaway-sheet.tsx`：标题「单号 [状态] [品质]」；单头 `Descriptions columns={4}`：作业容器、来源收货记录号、应上架、已上架；内层 `DetailTabs`（不写 URL）：应上架明细 / 实际上架明细，列与详情页相同。入库单详情的「操作日志」页签同时列出本单各上架单的日志，说明前带上架单号。
+`inbound-putaway-sheet.tsx`：标题「单号 [状态] [品质]」；单头 `Descriptions columns={4}`：作业容器、来源收货记录号、应上架、已上架；内层 `DetailTabs`（不写 URL）：应上架明细 / 实际上架明细，列与详情页相同；应上架明细同样只显示未提交上架的行，整单提交后清空。入库单详情的「操作日志」页签同时列出本单各上架单的日志，说明前带上架单号。
 
 ## 六、Web 端上架（作业台）
 
@@ -191,7 +200,7 @@ PageContainer（DetailTitle「Web 端上架 · PA-…（尾号加粗）[状态]�
 
 | 列 | 宽度 | 内容 |
 | --- | --- | --- |
-| 条码 / SKU | 192px | `WorkbenchProductCode`：条码 20px、SKU 16px；单据有批次时下面写「批次号 …」 |
+| 条码 / SKU | 192px | `WorkbenchProductCode`：条码 20px、SKU 16px；单据有批次时下面写「产品批号 …」 |
 | 商品名称 | 剩余宽度（最窄 140px） | `WorkbenchProductName`：18px，最多两行 |
 | 待上架 | 88px | 本行还要放的件数（应上架 − PDA 已存），20px；PDA 已存时下面小字「PDA 已存 300」 |
 | 上架库位 | 192px | `Input`：空着时灰字「推荐 A-01-01」，右侧「用推荐」一点就填；和推荐一致打绿勾；改放别处框变橙、下面写「推荐 …」；不能放时标红 |

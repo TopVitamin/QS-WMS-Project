@@ -38,6 +38,7 @@
 | `/wms/inbound/orders` | `inbound-order-list-page.tsx` | 菜单 path；`titleKey: menu.inboundOrders` |
 | `/wms/inbound/orders/:inboundNo` | `inbound-order-detail-page.tsx` | **完整 pathname** 注册 `inbound.tabDetail` |
 | `/wms/inbound/orders/:inboundNo/receive` | `inbound-order-receive-page.tsx` | `inbound.tabReceive` |
+| `/wms/inbound/orders/:inboundNo/receipts/:receiptNo` | `inbound-receipt-detail-page.tsx` | `inbound.tabReceiptDetail` |
 
 `registry.ts` / `router`：列表 → 详情。详情 `返回列表` 须保留列表 `search`（`status`、筛选参数）。
 
@@ -123,7 +124,7 @@ PageContainer fill
 
 ### 5.2 详情布局
 
-独立路由 + `DetailOverview`（左「基本信息」`Section` + `Descriptions columns={3}`，右 320px `SummaryCard` 进度与数量）+ `DetailTabs param="tab"`（明细与各类子记录、操作日志，带条数）；子对象查看用 **Sheet 880px**。细则见[详情页分册](入库单前端Demo版PRD_详情页.md)。
+独立路由 + `DetailOverview`（左「基本信息」`Section` + `Descriptions columns={3}`，右 320px `SummaryCard` 进度与数量）+ `DetailTabs param="tab"`（明细与各类子记录、操作日志，带条数）；收货记录用**独立宽屏详情页**，上架单用 **Sheet 880px** 快览。细则见[详情页分册](入库单前端Demo版PRD_详情页.md)。
 
 ### 5.3 组件表
 
@@ -179,7 +180,8 @@ PageContainer fill
 | 详情 | `pages/wms/inbound/inbound-order-detail-page.tsx` |
 | 收货 | `inbound-order-receive-page.tsx`、`inbound-receive-line-form.tsx`、`lib/inbound-receive.ts`、`mock/inbound-receive-actions.ts`、`lib/inbound-receipt-container.ts`；PDA 见 PDA 收货 PRD §8 |
 | 上架 | `lib/putaway.ts`、`services/putaway.ts`、`hooks/use-putaway.ts`；PDA 见 PDA 上架 PRD §8 |
-| 弹窗/Sheet | `receipt-close-dialog.tsx`、`inbound-mock-push-dialog.tsx`、`inbound-receipt-sheet.tsx`、`inbound-putaway-sheet.tsx` |
+| 收货记录详情 | `inbound-receipt-detail-page.tsx`、`components/biz/product-cell.tsx` |
+| 弹窗/Sheet | `receipt-close-dialog.tsx`、`inbound-mock-push-dialog.tsx`、`inbound-putaway-sheet.tsx` |
 | 派生/种子 | `lib/inbound-derive.ts`、`lib/doc-no.ts`、`mock/inbound-seed.ts` |
 | 已删除 M0 | `inbound-list-page.tsx`、`inbound-detail-sheet.tsx` |
 

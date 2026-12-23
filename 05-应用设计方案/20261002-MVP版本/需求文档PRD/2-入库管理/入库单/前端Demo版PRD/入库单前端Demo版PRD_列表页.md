@@ -1,7 +1,7 @@
 # 入库单前端Demo版PRD·列表页
 
 > **版本**：WMS-V0.4  
-> **更新时间**：2026-10-14  
+> **更新时间**：2026-12-23  
 > **定位**：供 AI / 研发实现**入库单列表页**。字段含义与枚举以[《入库单（详细稿）》](../../../../字段清单合集/02-入库管理/入库单/入库单（详细稿）.tsv)为准；业务规则见[《入库单主PRD》](../入库单主PRD.md)（§6.4、R01、R07、R13；F01、F05）。  
 > **本文件只写列表呈现与交互**；弹窗正文见[弹窗与 Mock](入库单前端Demo版PRD_弹窗与Mock.md)；共用约定见[公共与技术约定](入库单前端Demo版PRD_公共与技术约定.md)。
 
@@ -51,13 +51,19 @@
 | 业务类型 | 常显 | `Select` | 精确 | `common.selectPlaceholder` |
 | 上游单号 | 常显 | `Input` | 包含 | `inbound.filters.upstreamNoPlaceholder` |
 | 创建时间 | 常显 | `DateRangePickerField` | 范围 | `inbound.filters.createdRangePlaceholder` |
-| 到货方式 | advanced | `Select` | 精确 | `common.selectPlaceholder` |
+| 消息来源 | advanced | `Input` | 包含 | `common.inputPlaceholder` |
+| 箱唛号 | advanced | `Input` | 任一箱唛包含 | `common.inputPlaceholder` |
+| 明细状态 | advanced | `OptionSelect` | 任一明细行命中 | `common.selectPlaceholder` |
+| 到货方式 | advanced | `OptionSelect` | 精确；整柜、整车送货、托盘、散箱快递 | `common.selectPlaceholder` |
 | 柜号 | advanced | `Input` | 包含 | `inbound.filters.containerNoPlaceholder` |
 | 运单号 | advanced | `Input` | 包含 | `inbound.filters.trackingNoPlaceholder` |
+| 供应商 | advanced | `Input` | 编码或名称包含 | `common.inputPlaceholder` |
+| 采购订单号 | advanced | `Input` | 采购订单号、收货通知号、送货单号任一包含 | `insight.purchaseFilterHint` |
+| 车牌号 | advanced | `Input` | 包含 | `common.inputPlaceholder` |
+| 预计到仓时间 | advanced | `DateRangePickerField` | 范围 | `inbound.filters.createdRangePlaceholder` |
 | 完成时间 | advanced | `DateRangePickerField` | 范围 | `inbound.filters.completedRangePlaceholder` |
-| （第 6 列） | — | 查询 submit、重置（有溢出时含展开/收起） | — | — |
 
-筛选项共 9 个：**5 常显 + 4 进 advanced**，出现「展开/收起」；符合 [需求文档 PRD / AGENTS.md](../../../AGENTS.md) 「布局硬规则」一节（>5 项必须展开）。
+查询、重置、展开/收起放在字段区下方的操作行，不占字段列。筛选项共 16 个：**5 常显 + 11 进 advanced**；符合 [需求文档 PRD / AGENTS.md](../../../AGENTS.md) 「布局硬规则」一节（>5 项必须展开）。
 
 ---
 
@@ -75,24 +81,37 @@ URL 可选：`?status=RECEIVING` 与筛选参数并存；切换页签不重置 F
 
 默认排序：`createdAt` 降序（`enableSorting: true`）。
 
-> 列表**无「仓库」列**（按顶栏当前仓库过滤）；`initialColumnVisibility` 默认隐藏「上游单号」与「拒收」两列（列设置仍可打开）。
+> 列表**无「仓库」列**（按顶栏当前仓库过滤）。国内仓和海外仓各有一套默认列，用户调整后按仓库类型分别记住（`columnsKey` 为 `inbound-domestic`／`inbound-overseas`），列设置里可「恢复默认列」。
 
-| # | 列 | 展示 | meta |
-| --- | --- | --- | --- |
-| 1 | 入库单号 | `<DocNo>` → `/wms/inbound/orders/:inboundNo` | `pin: 'left'` |
-| 2 | 单据状态 | `<StatusBadge>` | — |
-| 3 | 货主 | 编码 `text-xs text-muted-foreground` + 名称 | truncate |
-| 4 | 业务类型 | `<TagLabel>` | — |
-| 5 | 到货方式 | `<TagLabel>` | — |
-| 6 | 上游单号 | 文本 | 默认隐藏 |
-| 7 | SKU 种类数 | `<Num>` | `align: 'right'` |
-| 8～11 | 预计/实收/拒收/已上架 | `<Num>` | `align: 'right'`；拒收默认隐藏 |
-| 12～13 | 收货进度、上架进度 | `Progress h-1.5` + `已完成/分母` 文案（无 `%`） | 上架分母为 0 时 `—` |
-| 14 | 预计到仓时间 | `<DateTime>` | 可排序 |
-| 15 | 首次到货时间 | `<DateTime>` | 未到货为空 |
-| 16 | 创建时间 | `<DateTime>` | 可排序 |
-| 17 | 完成时间 | `<DateTime>` | 已完成/已取消有值；可排序 |
-| 18 | 操作 | §6 | `pin: 'right'` |
+「默认显示」一栏：两类仓库＝都默认显示；国内仓／海外仓＝只在该类仓库默认显示；列设置＝默认隐藏，可打开。
+
+| 列 | 展示 | 默认显示 |
+| --- | --- | --- |
+| 入库单号 | `<DocNo>` → `/wms/inbound/orders/:inboundNo`；`pin: 'left'`，不可隐藏 | 两类仓库 |
+| 状态 | `<StatusBadge>` | 两类仓库 |
+| 货主 | `<CodeName>`，过长截断 | 两类仓库 |
+| 业务类型 | `<TagLabel>` | 两类仓库 |
+| 上游单号 | 文本 | 列设置 |
+| 商品 × 数量 | `<GoodsCell>`：首个商品和预计数量，多种时显示「等 N 种」 | 两类仓库 |
+| 供应商、采购订单号 | `<CodeName>`、`<BizCode>` | 国内仓 |
+| 收货通知号、送货单号 | `<BizCode>` | 列设置 |
+| 到货批次 | 「第 N 次到货」 | 国内仓 |
+| 车牌／司机 | 车牌 · 司机 | 国内仓 |
+| SKU 种类 | `<Num>`，右对齐 | 列设置 |
+| 实收 / 预计、已上架 / 应上架 | 两个数并列，右对齐；实收为 0 时上架显示 `-` | 两类仓库 |
+| 拒收数量 | `<Num>`，右对齐 | 列设置 |
+| 到货方式 | 整柜、整车送货、托盘、散箱快递 | 两类仓库 |
+| 柜号 | 柜号 + 柜型 | 海外仓 |
+| 运单号 | `<ListCell>`：首个，多个显示「等 N 个」 | 海外仓 |
+| 箱数／托数 | 预计箱数 / 预计托数，缺的显示 `-` | 两类仓库 |
+| 总重量、总体积 | `<MeasureText>`：按商品仓内规格乘预计数量估算；有商品没维护规格时提示合计不完整 | 列设置 |
+| 增值服务要求 | `<ServiceTags>`：换标、换包装、打托、拍照、逐件清点 | 两类仓库 |
+| 收货暂存库位、收货容器 | `<ListCell>` | 列设置 |
+| 暂存件数 | `<Num>`，可排序；已全部移出时为空 | 两类仓库 |
+| 待上架容器 | `<ListCell>` | 两类仓库 |
+| 已暂存 | `<StagedFor>`：最早一笔未上架的货从收货到现在过了多久；可排序 | 两类仓库 |
+| 预计到仓时间、首次到货时间、完成时间、创建时间 | `<DateTime>`，可排序 | 两类仓库 |
+| 操作 | §6；`pin: 'right'`，不可隐藏 | 两类仓库 |
 
 ---
 

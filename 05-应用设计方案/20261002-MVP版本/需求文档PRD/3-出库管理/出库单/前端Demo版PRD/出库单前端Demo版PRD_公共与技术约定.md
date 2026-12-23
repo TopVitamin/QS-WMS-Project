@@ -148,7 +148,7 @@
 
 | key | zh-CN |
 | --- | --- |
-| `menu.outboundOrders` / `outboundWaves` / `pickTasks` / `verifyStation` / `outboundPutbacks` | 出库单 / 波次管理 / 拣货任务 / 复核工作台 / 返库上架单 |
+| `menu.outboundOrders` / `outboundWaves` / `pickTasks` / `secondarySort` / `verifyStation` / `outboundPutbacks` | 出库单 / 波次管理 / 拣货任务 / 二次分拣工作台 / 复核工作台 / 返库上架单 |
 | `outbound.ui.noPlaceholder` / `upstreamPlaceholder` / `inboundPlaceholder` / `createdRangePlaceholder` | 请输入出库单号 / 请输入上游指令号 / 请输入原入库单号 / 创建时间 |
 | `outbound.ui.allocate` / `reallocate` | 生成拣货任务 / 重新分配 |
 | `outbound.ui.goVerify` / `goVerifyStation` / `goVerifyPda` / `ship` / `handoverAdd` | 去复核 / 复核工作台 / PDA 复核 / 确认出库 / 补登交接 |

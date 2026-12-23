@@ -219,7 +219,7 @@
 | 3 | 容器号 | 链接／编码 | 左 | `-` | `CTN-000123` | 有容器时点击进入容器详情；无容器为 `-` |
 | 4 | 货主 | 编码 | 左 | `-` | `C10028` | 完整货主名称见单头盘点商品区 |
 | 5 | 商品 | Code-Name | 左 | `-` | `CABLE-01 线材` | SKU 编码 + 名称 |
-| 6 | 批次号 | 文本 | 左 | `-` | `LOT-202612` | 未启用批次为空 |
+| 6 | 产品批号 | 文本 | 左 | `-` | `LOT-202612` | 未启用批次为空 |
 | 7 | 生产日期 | 日期 | 左 | `-` | `2026-01-01` | 启用效期的商品有值 |
 | 8 | 有效期 | 日期 | 左 | `-` | `2026-12-20` | 启用效期的商品有值 |
 | 9 | 品质 | 标签 | 左 | `-` | `良品`／`不良品` | 实盘发现残损按不良品录入 |
@@ -369,7 +369,7 @@
 | 1 | 行号 | 数值，右对齐 | `-` | 只读 |
 | 2 | 库位 | 编码 + 用途 | `-` | 只读；实盘新增行带标签 |
 | 3 | 商品 | Code-Name | `-` | 只读 |
-| 4 | 批次号 | 文本 | `-` | 只读 |
+| 4 | 产品批号 | 文本 | `-` | 只读 |
 | 5 | 品质 | 标签 | `-` | 只读 |
 | 6 | 账面数量 | 数值，右对齐 | `0` | 只读 |
 | 7 | 实盘数量 | `input type=number` | 空 | 只读行不显示；placeholder `common.inputPlaceholder`；允许 0；非负整数 |
@@ -390,7 +390,7 @@
 | 2 | 商品 | `select` | 是 | `common.selectPlaceholder` | 只能选单头盘点商品 |
 | 3 | 品质 | `select` | 是 | `common.selectPlaceholder` | 良品／不良品；默认良品 |
 | 4 | 实盘数量 | `input type=number` | 是 | `common.inputPlaceholder` | 正整数；新增行不能用 0 表示 |
-| 5 | 批次号 | `input` | 条件必填 | `inventory.stock.batchPlaceholder` | 启用批次或效期的商品必填 |
+| 5 | 产品批号 | `input` | 条件必填 | `inventory.stock.batchPlaceholder` | 启用批次或效期的商品必填 |
 | 6 | 生产日期 | `input type=date` | 条件必填 | — | 启用效期时，与有效期至少填一项 |
 | 7 | 有效期 | `input type=date` | 条件必填 | — | 启用效期时，与生产日期至少填一项 |
 | 8 | 实盘 SN | `textarea` | 否 | `inventory.stocktake.serialInputHint` | 仅启用 SN 的商品显示；填写时条数等于数量 |
@@ -410,7 +410,7 @@
 | 实盘数量非法 | 实盘数量须为不小于 0 的整数 | `inventory.error.countQty` |
 | SN 与数量不一致、重复 | {SKU} 的 SN 与数量不一致、重复或不在该库位 | `inventory.error.serial` |
 | 新增行已存在 | 该库位、批次、品质已有盘点行，直接录入那一行 | `inventory.error.lineExists` |
-| 批次号缺失 | 该商品启用了批次或效期，批次号和有效期必填 | `inventory.error.batchRequired` |
+| 产品批号缺失 | 该商品启用了批次或效期，产品批号和有效期必填 | `inventory.error.batchRequired` |
 | 效期日期缺失 | 效期商品请填写生产日期或失效日期 | `inventory.error.expiryDateOrProductionRequired` |
 | 日期顺序错误 | 生产日期不能晚于失效日期 | `inventory.error.dateOrderInvalid` |
 | 库位不可用 | 库位 {库位} 不存在、停用或不可盘点 | `inventory.error.location` |
@@ -490,7 +490,7 @@
 | 新增行重复 | Toast.error | 该库位、批次、品质已有盘点行，直接录入那一行 | `inventory.error.lineExists` |
 | 实盘数量非法 | Toast.error | 实盘数量须为不小于 0 的整数 | `inventory.error.countQty` |
 | SN 不一致 | Toast.error | {SKU} 的 SN 与数量不一致、重复或不在该库位 | `inventory.error.serial` |
-| 批次／效期缺失 | Toast.error | 该商品启用了批次或效期，批次号和有效期必填；或「效期商品请填写生产日期或失效日期」 | `inventory.error.batchRequired` / `inventory.error.expiryDateOrProductionRequired` |
+| 批次／效期缺失 | Toast.error | 该商品启用了批次或效期，产品批号和有效期必填；或「效期商品请填写生产日期或失效日期」 | `inventory.error.batchRequired` / `inventory.error.expiryDateOrProductionRequired` |
 | 日期顺序错误 | Toast.error | 生产日期不能晚于失效日期 | `inventory.error.dateOrderInvalid` |
 | 库位不可用 | Toast.error | 库位 {库位} 不存在、停用或不可盘点 | `inventory.error.location` |
 | 库位有其他货主 | Toast.error | 库位 {库位} 有其他货主的库存，不能新增盘点行 | `inventory.error.countOccupied` |
@@ -554,7 +554,7 @@
 
 | 覆盖项 | 最少数量 | 断言 |
 | --- | --- | --- |
-| 盘点单总数 | 3 | 四仓共 12 张 |
+| 盘点单总数 | 3 | 五仓共 12 张 |
 | 盘点中 | 1 | 用于演示录入、取消、确认；至少 1 张全部未盘、1 张部分已盘 |
 | 已完成 | 1 | 有差异确认人、确认时间、调整流水 |
 | 已取消 | 1 | 有取消人、取消时间、取消原因 |

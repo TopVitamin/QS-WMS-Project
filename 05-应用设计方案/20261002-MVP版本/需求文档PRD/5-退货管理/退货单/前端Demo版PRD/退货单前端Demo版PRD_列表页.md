@@ -28,14 +28,15 @@
 | 创建时间 | 常显 | `DateRangePickerField` | 时间范围 | `return.filters.createdRangePlaceholder` |
 | 上游退货预报号 | advanced | `Input` | 包含 | `return.filters.upstreamNoPlaceholder` |
 | 建单方式 | advanced | `OptionSelect` | 精确；预报／派送失败 | `common.selectPlaceholder` |
-| 退货原因 | advanced | `OptionSelect` | 精确 | `common.selectPlaceholder` |
+| 退货原因 | advanced | `Input` | 包含；按上游原文匹配 | `common.inputPlaceholder` |
+| 退货客户 | advanced | `Input` | 包含 | `common.inputPlaceholder` |
 | 原销售单号 | advanced | `Input` | 包含 | `return.filters.originalSalesNoPlaceholder` |
 | 原出库单号 | advanced | `Input` | 包含 | `return.filters.outboundNoPlaceholder` |
 | 原出库运单号 | advanced | `Input` | 包含 | `return.filters.originalTrackingNoPlaceholder` |
 | 平台侧退货单号 | advanced | `Input` | 包含 | `return.filters.platformReturnNoPlaceholder` |
 | 完成时间 | advanced | `DateRangePickerField` | 时间范围 | `return.filters.completedRangePlaceholder` |
 
-共 13 个筛选项，5 个常显，8 个进 advanced；符合管理端列表布局约定。
+共 14 个筛选项，5 个常显，9 个进 advanced；查询、重置、展开/收起在字段区下方的操作行；符合管理端列表布局约定。
 
 ## 3. 状态页签
 
@@ -45,22 +46,31 @@
 
 默认按创建时间倒序；不提供行勾选。
 
-| 列 | 展示 |
-| --- | --- |
-| 退货单号 | `<DocNo>` 链到详情；固定左列 |
-| 状态 | `<StatusBadge>`，五态颜色沿全局状态映射 |
-| 退货来源 | `<TagLabel>` |
-| 建单方式 | `<TagLabel>`；预报／派送失败 |
-| 货主 | 编码＋名称，过长截断 |
-| 原销售单号 | 文本；空为 `-` |
-| 退货原因 | 文本；过长截断 |
-| 关联线索 | 有原出库单优先显示原出库单号；否则显示退货预报号／退货运单号；详情查看全部 |
-| 预计／实收／拒收（异常） | `<Num>`，右对齐；拒收即异常数量，默认可隐藏 |
-| 已上架 | `<Num>`；已提交上架结果汇总 |
-| 收货进度 | `实收＋拒收 / 预计`，不显示百分比 |
-| 上架进度 | `已上架 / 实收`；实收为 0 显示“—” |
-| 创建时间 | 可排序 |
-| 操作 | 按状态显示收货、确认收货完结、PDA 收货等入口 |
+默认列按仓库类型分两套（`columnsKey` 为 `return-domestic`／`return-overseas`）。
+
+| 列 | 展示 | 默认显示 |
+| --- | --- | --- |
+| 退货单号 | `<DocNo>` 链到详情；固定左列 | 两类仓库 |
+| 状态 | `<StatusBadge>`，五态颜色沿全局状态映射 | 两类仓库 |
+| 退货来源 | `<TagLabel>` | 两类仓库 |
+| 货主 | `<CodeName>`，过长截断 | 两类仓库 |
+| 商品 × 数量 | `<GoodsCell>`：首个商品和预计退货数量，多种时「等 N 种」 | 两类仓库 |
+| 退货客户 | 文本 | 两类仓库 |
+| 退货运单号 | `<BizCode>` | 两类仓库 |
+| 良品／不良品 | 两个数并列，右对齐；不良品大于 0 时标色 | 两类仓库 |
+| 暂存件数 | `<Num>`，右对齐；已全部移出时为空 | 两类仓库 |
+| 退货暂存库位 | `<ListCell>` | 列设置 |
+| 待上架容器 | `<ListCell>` | 两类仓库 |
+| 已暂存 | `<StagedFor>`：最早一笔未上架的货从收货到现在过了多久 | 两类仓库 |
+| 上游退货号 | 文本 | 列设置 |
+| 原出库单号 | 文本 | 海外仓 |
+| SKU 种类、预计退货、实收、拒收、已上架 | `<Num>`，右对齐；拒收即异常数量 | 列设置 |
+| 建单方式 | `<TagLabel>`；预报／派送失败 | 两类仓库 |
+| 原销售单号、退货原因 | 文本；过长截断，空为 `-` | 两类仓库 |
+| 收货进度 | `实收＋拒收 / 预计`，不显示百分比 | 两类仓库 |
+| 上架进度 | `已上架 / 实收`；实收为 0 显示“—” | 两类仓库 |
+| 创建时间 | 可排序 | 两类仓库 |
+| 操作 | 按状态显示收货、确认收货完结、PDA 收货等入口；固定右列 | 两类仓库 |
 
 ## 5. 行操作
 

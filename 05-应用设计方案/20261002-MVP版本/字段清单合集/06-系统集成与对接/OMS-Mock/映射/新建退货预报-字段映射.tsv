@@ -17,3 +17,4 @@ payload.items	退货单明细	商品明细	是	至少一行
 payload.items[].skuCode	退货单明细	SKU 编码	是	须为该货主启用商品
 payload.items[].plannedQty	退货单明细	预计退货数量	是	正整数
 payload.remark	退货单	备注	否	上游备注；FBA线索沿用现有平台/来源字段及备注记录，不新增字段或流程
+payload.buyerName	退货单	退货客户	否	上游有则传；一期Mock表单未提供录入，演示数据预置

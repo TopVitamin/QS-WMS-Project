@@ -40,7 +40,7 @@
 
 页头：导出（Mock）。
 
-### FilterBar（`columns={6}`，4 常显，无 advanced）
+### FilterBar（`columns={6}`，7 常显，无 advanced）
 
 | 字段 | 控件 | 匹配 | placeholder |
 | --- | --- | --- | --- |
@@ -48,6 +48,11 @@
 | 出库单号 | `Input` | 命中 `orderNo`、任一份额或归属的出库单号 | `outbound.ui.noPlaceholder` |
 | 任务来源 | `OptionSelect` 含全部 | 精确 | `common.selectPlaceholder` |
 | 货主 | `OptionSelect` 含全部 | 精确 | `common.selectPlaceholder` |
+| 订单类型 | `OptionSelect` 含全部 | 任务涉及的任一出库单命中 | `common.selectPlaceholder` |
+| 物流渠道 | `OptionSelect` 含全部 | 任务涉及的任一出库单命中 | `common.selectPlaceholder` |
+| 拣货人 | `Input` | 包含 | `common.inputPlaceholder` |
+
+7 个条件全部常显，宽屏排两行；查询/重置跟在最后一行右侧，放不下时换到下一行。
 
 ### StatusTabs
 
@@ -55,16 +60,30 @@
 
 ### DataTable（`createDataColumns<OutboundPickTask>()`，创建时间倒序）
 
-| 列 | 展示 | meta |
+默认列按仓库类型分两套（`columnsKey` 为 `pick-domestic`／`pick-overseas`）。订单和物流字段由任务涉及的出库单汇总。
+
+| 列 | 展示 | 默认显示 |
 | --- | --- | --- |
-| 拣货任务号 | `<DocNo>` → 详情 | `pin:'left'` |
-| 状态 | `<StatusBadge>` | — |
-| 任务来源 | `<TagLabel meta={pickSourceMeta}>` | — |
-| 所属单据 | `<DocNo>` → 出库单或波次详情 | — |
-| 货主 | `<CodeName>` | — |
-| 应拣、实拣、短拣 | `<Num>` | 右对齐，可排序 |
-| 创建时间、提交时间 | `<DateTime>` | 可排序 |
-| 操作 | `RowActions`：Web 端拣货（→ 录入页）、PDA拣货（→ `/pda/pick?step=work&no=`），均仅未完成时 | `pin:'right'` |
+| 拣货任务号 | `<DocNo>` → 详情；`pin:'left'`，不可隐藏 | 两类仓库 |
+| 状态 | `<StatusBadge>` | 两类仓库 |
+| 任务来源 | `<TagLabel meta={pickSourceMeta}>` | 两类仓库 |
+| 所属单据 | `<DocNo>` → 出库单或波次详情 | 两类仓库 |
+| 货主 | `<CodeName>` | 两类仓库 |
+| 订单类型 | `<TagLabel>`，多类并列 | 两类仓库 |
+| 订单品种类型 | 单品单件、单品多件、多品混合，多类并列 | 海外仓 |
+| 物流渠道 | `<ListCell>`，渠道名称 | 两类仓库 |
+| 客户 | `<ListCell>` | 国内仓 |
+| 约定时间 | 成员单里最早的约定提货／送达时间；可排序 | 国内仓 |
+| 商品种数、库位数 | `<Num>`，右对齐 | 两类仓库 |
+| 涉及库区 | `<ListCell>` | 列设置 |
+| 来源容器 | `<ListCell>` | 两类仓库 |
+| 拣货方式 | 整容器、容器内拆零、整零都有、散件 | 两类仓库 |
+| 送到 | 出库暂存库位 | 列设置 |
+| 应拣、实拣、短拣 | `<Num>`，右对齐，可排序 | 两类仓库 |
+| 拣货人 | 文本 | 两类仓库 |
+| 开始拣货 | `<DateTime>`，可排序 | 列设置 |
+| 创建时间、提交时间 | `<DateTime>`，可排序 | 两类仓库 |
+| 操作 | `RowActions`：Web 端拣货（→ 录入页）、PDA拣货（→ `/pda/pick?step=work&no=`），均仅未完成时；`pin:'right'` | 两类仓库 |
 
 ## 四、详情页
 
@@ -75,11 +94,18 @@
 | 基本信息 `Descriptions columns={3}` | 任务来源、所属出库单／所属波次（`DocNo`）、货主、仓库（`CodeName`）、出库暂存库位、创建时间、提交人、提交时间、任务备注（`col-span-3`） |
 | `SummaryCard`「拣货进度」 | `SummaryProgress` 实拣/应拣；`SummaryMetrics`：应拣、实拣、上报缺货（为 0 隐藏）、短拣（orange，为 0 隐藏） |
 
+概览下方：`Section` + `Descriptions columns={4}` 两块，波次与拣货任务共用（`WorkInsightSections`）：
+
+| 分区 | 字段 |
+| --- | --- |
+| 订单与物流 | 订单类型、订单品种类型、物流渠道、物流承运商、销售平台、客户、约定提货／送达 |
+| 拣货 | 商品种数、库位数、涉及库区、拣货方式、来源容器、送到、拣货人、开始拣货、拣货用时（拣完才有） |
+
 页签（`DetailTabs param="tab"`）：
 
 | 页签 | 列 |
 | --- | --- |
-| 应拣明细 | 行号、库位、商品、批次号、品质（`TagLabel`）、应拣、实拣、上报缺货、缺货原因、换位补上、短拣 |
+| 应拣明细 | 行号、库位、商品、容器号、批次号、失效日期、品质（`TagLabel`）、应拣、实拣、上报缺货、缺货原因、换位补上、短拣 |
 | 实拣归属 | 应拣行号、出库单号（`DocNo`）、出库单行号、归属实拣、有效数量、序列号、操作人、时间 |
 | 原单份额 | 仅波次任务：应拣行号、库位、商品、出库单号（`DocNo`）、出库单行号、份额数量 |
 | 操作日志 | `outboundLogColumns`；`refType='PICK_TASK'` 且 `refNo` 为本任务 |

@@ -86,11 +86,11 @@
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | US-LA-01 | Z-STORE | 存储区 A | 存储 | 启用 | 是 | 否 | 否 | — |
 | US-LA-01 | Z-PICK | 拣货区 B | 拣货 | 启用 | 否 | 否 | 否 | 下属 `P-B-01` 占用，测 R07 |
-| US-LA-01 | Z-STAGE | 收货暂存 | 暂存 | 启用 | 是 | 否 | 否 | — |
+| US-LA-01 | Z-STAGE | 收发暂存区 | 暂存 | 启用 | 是 | 否 | 否 | 下属 `STAGE-IN-01`、`STAGE-OUT-01` |
 | US-LA-01 | Z-BATTERY | 电池品专区 | 存储 | 启用 | 否 | 否 | 是 | 电池品专用 |
 | US-LA-01 | Z-OFF | 已停用样例 | 存储 | 停用 | 否 | 否 | 否 | R08 |
 
-种子与现有 `zone-masters.ts`（库位 Demo）对齐；实现库区页时扩展 `mock/db.ts` 的 `zoneMasters` CRUD，与 `location-masters` 联动 R07。
+五仓都有作业库区 `A`（拣货）、`B`／`C`（存储）、`DEFECT`（不良隔离）、`EXCEPTION`（异常处理）和收发暂存，美西另有 `E`（拣货）。种子与现有 `zone-masters.ts`（库位 Demo）对齐；实现库区页时扩展 `mock/db.ts` 的 `zoneMasters` CRUD，与 `location-masters` 联动 R07。
 
 ## 六、代码索引
 

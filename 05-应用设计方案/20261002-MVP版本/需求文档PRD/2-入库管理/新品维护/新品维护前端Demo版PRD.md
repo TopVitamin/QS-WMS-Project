@@ -16,7 +16,7 @@
 
 **菜单**：在 `config/menu.ts` 入库管理组增加 `{ path: '/wms/inbound/new-sku', titleKey: 'menu.newSku', milestone: 'M1' }`，位置在「上架单」之后；`router.tsx`、`config/page-tabs.ts` 同步注册。
 
-数据范围：列表**不按**顶栏仓库过滤（NS记录四仓共用）；量方提交的维护仓库取顶栏当前仓库。
+数据范围：列表**不按**顶栏仓库过滤（NS记录五仓共用）；量方提交的维护仓库取顶栏当前仓库。
 
 ## 二、类型与单位
 
@@ -87,7 +87,7 @@ export function isNewSku(records, customerId, skuCode): boolean   // 无记录�
 | 维护记录号 | 常显 | `Input` | 包含 | `newSku.filters.recordNoPlaceholder` |
 | 货主 | 常显 | `Select` 可搜索 + 全部 | 精确 | `common.selectPlaceholder` |
 | 商品编码 | 常显 | `Input` | 包含 | `newSku.filters.skuPlaceholder` |
-| 维护仓库 | 常显 | `Select` 全部 + 四仓预置 | 精确 | `common.selectPlaceholder` |
+| 维护仓库 | 常显 | `Select` 全部 + 五仓预置 | 精确 | `common.selectPlaceholder` |
 | 维护时间 | 常显 | `DateRangePickerField` | 范围 | `newSku.filters.maintainedRangePlaceholder` |
 | 来源入库单号 | advanced | `Input` | 包含 | `newSku.filters.inboundNoPlaceholder` |
 
@@ -143,7 +143,7 @@ Props：`mode: 'standalone' | 'receive'`、`customerId?`、`skuCode?`、`sourceI
 | --- | --- | --- |
 | `submitNewSkuMeasure` | `customerId`、`skuCode`、`warehouseCode`、`sourceInboundNo?`、四个实测值（按仓库单位）、`photos`、`remark?`、`requestId`、`operator` | 已有同 `requestId` 记录 → 返回原记录；货主或商品停用 → `newSku.error.inactive`；已有同货主SKU记录 → `{ ok: false, errorKey: 'newSku.error.exists', data: 已有记录 }`；否则换算为 cm、kg，生成 NS 号，只写入 `newSkuRecords`；不修改 `skuMasters` 的初始 `lengthCm`、`widthCm`、`heightCm`、`grossWeightKg` 及 `updatedAt` |
 
-NS 号沿用 `mock/db.ts` 现有单号生成（UTC 日期 + 四仓共用序列）。
+NS 号沿用 `mock/db.ts` 现有单号生成（UTC 日期 + 五仓共用序列）。
 
 ## 八、i18n
 

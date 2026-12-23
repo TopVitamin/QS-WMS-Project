@@ -90,7 +90,7 @@
 | Z-STORE | S-A-01 | 存储 | 大件 | 空闲 |
 | Z-STAGE | STAGE-IN-01 | 暂存 | — | 多货主，按库存分别记账 |
 
-`P-B-01` 停用应触发 R09 失败；另一仓库可同名编码验收 R02。建议落盘：`mock/location-masters.ts`（待建）+ `mock/db.ts` 增删改查与占用标记。
+`P-B-01` 停用应触发 R09 失败；另一仓库可同名编码验收 R02。种子在 `mock/location-masters.ts`，含五仓全部作业库位（`A-01-01`、`STAGE-IN-01`、`DEFECT-01` 等）；作业清单 `locations` 由它投影，不另外维护。
 
 ## 六、代码索引
 

@@ -19,7 +19,7 @@
 
 **菜单**：须在 `config/menu.ts` 的「基础资料」下增加**叶子菜单**指向 `/wms/master/carriers`（文案如「物流承运商」，与模块地图一致）；并在 `router.tsx`、`config/page-tabs.ts` 注册列表与 `:code` 详情（详情 pathname 单独解析页签，勿复用列表 path）。
 
-数据范围：全部承运商，四仓共用；顶栏「当前仓库」不限制本列表。
+数据范围：全部承运商，五仓共用；顶栏「当前仓库」不限制本列表。
 
 本地：`cd 09-产品原型/qs-wms-demo && npm run dev`。
 
