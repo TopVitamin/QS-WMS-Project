@@ -1,3 +1,4 @@
+import { useWarehouseName } from '@/hooks/use-warehouse-name'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -16,8 +17,7 @@ import {
 } from '@/components/ui/command'
 import { wmsMenu } from '@/config/menu'
 import { useResetDemo } from '@/hooks/use-reset-demo'
-import { useDb } from '@/mock/db'
-import { warehouses } from '@/mock/seed'
+import { warehouses } from '@/config/warehouses'
 import { useSettings } from '@/stores/settings'
 import { useTabs } from '@/stores/tabs'
 
@@ -30,7 +30,7 @@ export function WmsCommandPalette({ open, onOpenChange }: WmsCommandPaletteProps
   const { t } = useTranslation()
   const navigate = useNavigate()
   const settings = useSettings()
-  const warehouseMasters = useDb((s) => s.warehouseMasters)
+  const warehouseName = useWarehouseName()
   const resetDemo = useResetDemo()
 
   useEffect(() => {
@@ -101,7 +101,7 @@ export function WmsCommandPalette({ open, onOpenChange }: WmsCommandPaletteProps
               <div className="flex flex-1 items-center gap-2">
                 <span>{t('settings.switchWarehouse')}:</span>
                 <BizCode className="font-medium">{w.code}</BizCode>
-                <span>{warehouseMasters.find((m) => m.code === w.code)?.name ?? t(w.nameKey)}</span>
+                <span>{warehouseName(w.code)}</span>
               </div>
               {w.code === settings.warehouseCode && (
                 <TagLabel tone="blue">{t('common.currentSelected')}</TagLabel>
@@ -127,10 +127,6 @@ export function WmsCommandPalette({ open, onOpenChange }: WmsCommandPaletteProps
                     <GroupIcon className="size-4" />
                   </div>
                   <span className="flex-1 font-medium">{t(leaf.titleKey)}</span>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">{leaf.path}</span>
-                    <TagLabel tone={leaf.milestone === 'M0' ? 'green' : 'gray'}>{leaf.milestone}</TagLabel>
-                  </div>
                 </CommandItem>
               ))}
             </CommandGroup>

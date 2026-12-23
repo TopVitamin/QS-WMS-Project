@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createDataColumns } from '@/components/biz/data-table'
-import { CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
+import { BizCode, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
+import { ProductCell } from '@/components/biz/product-cell'
 import { TagLabel } from '@/components/biz/status-badge'
 import { qualityMeta } from '@/config/status'
 import { ledgerChange, ledgerObject } from '@/lib/inventory-ledger'
@@ -71,8 +72,11 @@ export function useLedgerColumns({ compact, onOpen }: { compact?: boolean; onOpe
       }),
       col.accessor((r) => r.log.skuCode, {
         id: 'sku',
-        header: t('inventory.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue())?.name} className="max-w-56" />,
+        header: t('common.product'),
+        cell: ({ row }) => {
+          const master = sku(row.original.log.skuCode, row.original.log.customerId)
+          return <ProductCell code={row.original.log.skuCode} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor((r) => r.log.customerId, {
         id: 'owner',
@@ -83,6 +87,16 @@ export function useLedgerColumns({ compact, onOpen }: { compact?: boolean; onOpe
         id: 'location',
         header: t('inventory.location'),
         cell: ({ getValue }) => getValue() || <Empty />,
+      }),
+      col.accessor((r) => r.log.containerId?.split('::')[1] ?? '', {
+        id: 'container',
+        header: t('inventory.containerNo'),
+        cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
+      }),
+      col.accessor((r) => r.log.wmsBatchNo ?? '', {
+        id: 'wmsBatch',
+        header: t('inventory.wmsBatchNo'),
+        cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
       }),
       col.accessor((r) => r.log.batchNo ?? '', {
         id: 'batch',
@@ -105,7 +119,7 @@ export function useLedgerColumns({ compact, onOpen }: { compact?: boolean; onOpe
         header: t('inventory.operator'),
       }),
     ]
-    const hiddenInCompact = new Set(['sku', 'batch', 'quality', 'operator'])
+    const hiddenInCompact = new Set(['sku', 'wmsBatch', 'batch', 'quality', 'operator'])
     return compact ? all.filter((c) => !hiddenInCompact.has(c.id ?? '')) : all
   }, [compact, onOpen, sku, customerName, t])
 }

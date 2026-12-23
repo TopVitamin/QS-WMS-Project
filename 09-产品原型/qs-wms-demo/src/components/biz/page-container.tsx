@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { BizCode } from '@/components/biz/display'
 import { StatusBadge } from '@/components/biz/status-badge'
 import type { StatusMeta } from '@/config/status'
-import { TableToolbarSlotContext } from '@/lib/table-toolbar-slot'
+import { TableToolbarSlotContext, ToolbarSlotRegisterContext } from '@/lib/table-toolbar-slot'
 import { cn } from '@/lib/utils'
 
 interface PageContainerProps {
@@ -60,7 +60,15 @@ export function DetailTitle({
 
 /** 白底内容块（列表的筛选区、表格区直接用它） */
 export function Panel({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={cn('rounded-lg border bg-card', className)}>{children}</div>
+  const inherited = useContext(TableToolbarSlotContext)
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  return (
+    <ToolbarSlotRegisterContext value={setSlot}>
+      <TableToolbarSlotContext value={slot ?? inherited}>
+        <div className={cn('rounded-lg border bg-card', className)}>{children}</div>
+      </TableToolbarSlotContext>
+    </ToolbarSlotRegisterContext>
+  )
 }
 
 /**

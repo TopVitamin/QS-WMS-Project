@@ -6,6 +6,7 @@ import { PageLoading } from '@/components/biz/page-loading'
 import { PdaToaster } from '@/components/pda/pda-toaster'
 import { Button } from '@/components/ui/button'
 import { PDA_STATUS_BAR_HEIGHT, pdaDevices } from '@/config/pda-devices'
+import { setLanguageSurface } from '@/i18n'
 import { setPortalContainer } from '@/lib/portal-container'
 import { useNow } from '@/hooks/use-now'
 import { formatDateTime } from '@/lib/format'
@@ -27,6 +28,7 @@ function subscribeResize(onChange: () => void) {
  */
 export function PdaLayout() {
   const { t } = useTranslation()
+  useEffect(() => setLanguageSurface('pda'), [])
   const deviceKey = useSettings((s) => s.pdaDevice)
   const setPdaDevice = useSettings((s) => s.setPdaDevice)
   const device = pdaDevices.find((d) => d.key === deviceKey) ?? pdaDevices[0]

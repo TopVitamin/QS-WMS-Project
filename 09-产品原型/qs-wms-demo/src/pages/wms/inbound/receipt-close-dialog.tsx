@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
-import { BizCode, Num } from '@/components/biz/display'
+import { Num } from '@/components/biz/display'
+import { ProductCell } from '@/components/biz/product-cell'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -27,10 +28,7 @@ export function ReceiptCloseDialog({
   const { t } = useTranslation()
   const { sku } = useLookups()
 
-  const lines = useMemo(
-    () => (order ? order.items.filter((line) => lineUnreceivedQty(line) > 0) : []),
-    [order],
-  )
+  const lines = useMemo(() => (order ? order.items.filter((line) => lineUnreceivedQty(line) > 0) : []), [order])
   const totalUnreceived = lines.reduce((s, line) => s + lineUnreceivedQty(line), 0)
 
   const columns = useMemo(() => {
@@ -39,13 +37,10 @@ export function ReceiptCloseDialog({
       col.accessor('skuCode', {
         header: t('common.sku'),
         enableSorting: false,
-        cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
-      }),
-      col.accessor('skuCode', {
-        id: 'skuName',
-        header: t('masterSku.name'),
-        enableSorting: false,
-        cell: ({ getValue }) => sku(getValue())?.name ?? getValue(),
+        cell: ({ getValue }) => {
+          const master = sku(getValue(), order?.customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor((line) => lineUnreceivedQty(line), {
         id: 'unreceived',
@@ -54,7 +49,7 @@ export function ReceiptCloseDialog({
         cell: ({ getValue }) => <Num value={getValue()} />,
       }),
     ])
-  }, [t, sku])
+  }, [t, sku, order?.customerId])
 
   const open = !!order && canConfirmReceiptClose(order)
 
@@ -75,11 +70,11 @@ export function ReceiptCloseDialog({
             paginate={false}
           />
         )}
-        <p className="text-sm text-muted-foreground">
-          {t('inbound.receiptCloseTotal', { count: totalUnreceived })}
-        </p>
+        <p className="text-sm text-muted-foreground">{t('inbound.receiptCloseTotal', { count: totalUnreceived })}</p>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="outline" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
           <Button onClick={onConfirm}>{t('inbound.receiptClose')}</Button>
         </DialogFooter>
       </DialogContent>

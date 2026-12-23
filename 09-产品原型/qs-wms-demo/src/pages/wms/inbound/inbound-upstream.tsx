@@ -161,9 +161,9 @@ export function InboundUpstreamPanel({ order }: { order: InboundOrder }) {
     }),
     col.accessor('errorKey', {
       header: t('inbound.upstream.reason'),
-      cell: ({ getValue }) => {
+      cell: ({ getValue, row }) => {
         const key = getValue()
-        return key ? t(key) : <Empty />
+        return key ? t(key, row.original.params) : <Empty />
       },
     }),
   ])

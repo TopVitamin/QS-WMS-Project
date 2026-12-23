@@ -20,6 +20,8 @@ import { useSkuMasterStatusToggle } from '@/hooks/use-sku-master-status'
 import { skuMasterRowId, sortByUpdatedAtDesc } from '@/lib/master-data'
 import { PRODUCT_FORM_I18N, PRODUCT_FORM_OPTIONS, skuDetailPath, skuEditPath } from '@/lib/sku-master'
 import { codeNameText } from '@/lib/typography'
+import { formatDimensions, formatGrossWeight } from '@/lib/unit'
+import { useUnitSystem } from '@/stores/settings'
 import { useDb } from '@/mock/db'
 import type { SkuMaster, UsageStatus } from '@/types/wms'
 import { MockMasterPushDialog } from './mock-master-push-dialog'
@@ -27,6 +29,7 @@ import { MockMasterPushDialog } from './mock-master-push-dialog'
 export function SkuListPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const unit = useUnitSystem()
   const skuMasters = useDb((s) => s.skuMasters)
   const customers = useDb((s) => s.customers)
   const toggleStatus = useSkuMasterStatusToggle()
@@ -115,6 +118,23 @@ export function SkuListPage() {
         header: t('masterSku.spec'),
         meta: { label: t('masterSku.spec') },
       }),
+      col.display({
+        id: 'dimensions',
+        header: t('insight.dimensions'),
+        meta: { label: t('insight.dimensions') },
+        cell: ({ row: { original: m } }) =>
+          m.lengthCm && m.widthCm && m.heightCm ? formatDimensions(m.lengthCm, m.widthCm, m.heightCm, unit) : <Empty />,
+      }),
+      col.accessor('grossWeightKg', {
+        header: t('insight.grossWeight'),
+        meta: { align: 'right', label: t('insight.grossWeight') },
+        cell: ({ getValue }) => (getValue() ? formatGrossWeight(getValue()!, unit) : <Empty />),
+      }),
+      col.accessor('shelfLifeDays', {
+        header: t('masterSku.shelfLifeDays'),
+        meta: { align: 'right', label: t('masterSku.shelfLifeDays') },
+        cell: ({ getValue }) => (getValue() ? t('insight.days', { count: getValue() }) : <Empty />),
+      }),
       col.accessor('upstreamSkuId', {
         header: t('masterSku.upstreamSkuId'),
         meta: { label: t('masterSku.upstreamSkuId') },
@@ -144,7 +164,7 @@ export function SkuListPage() {
         },
       }),
     ])
-  }, [navigate, t, toggleStatus, customers])
+  }, [navigate, t, toggleStatus, customers, unit])
 
   const [pushOpen, setPushOpen] = useState(false)
 

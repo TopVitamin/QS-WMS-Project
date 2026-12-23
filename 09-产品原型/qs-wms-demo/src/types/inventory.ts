@@ -34,6 +34,9 @@ export interface StocktakeLine {
   containerId?: string
   customerId: string
   skuCode: string
+  /** 库存行来源的WMS批次号；实盘新增行为空 */
+  wmsBatchNo?: string
+  /** 产品批号（外部采集） */
   batchNo?: string
   productionDate?: string
   expiryDate?: string
@@ -79,6 +82,7 @@ export interface StockMoveLine {
   sourceLocation: string
   targetLocation: string
   containerId?: string
+  wmsBatchNo?: string
   batchNo?: string
   expiryDate?: string
   qualityType: QualityType

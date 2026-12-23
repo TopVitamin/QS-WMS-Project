@@ -1,3 +1,4 @@
+import { nowIso } from '@/lib/clock'
 import { nextDocNo } from '@/lib/doc-no'
 import { findNewSkuRecord } from '@/lib/new-sku'
 import { lengthToCm, weightToKg } from '@/lib/unit'
@@ -67,7 +68,7 @@ export function applySubmitNewSkuMeasure(
 
   const warehouse = state.warehouses.find((w) => w.code === input.warehouseCode)
   const unit: UnitSystem = warehouse?.unitSystem ?? 'metric'
-  const ts = new Date().toISOString()
+  const ts = nowIso()
   const record: NewSkuRecord = {
     recordNo: nextDocNo('NS', records.map((r) => r.recordNo), ts),
     customerId: input.customerId,

@@ -75,10 +75,20 @@ export function LedgerDetailSheet({ log, no, onClose }: { log?: InventoryLog; no
             <CodeName code={customerCode(log.customerId)} name={customerName(log.customerId)} />
           </DescriptionItem>
           <DescriptionItem label={t('inventory.sku')}>
-            <CodeName code={log.skuCode} name={sku(log.skuCode)?.name} />
+            <CodeName code={log.skuCode} name={sku(log.skuCode, log.customerId)?.name} />
+          </DescriptionItem>
+          <DescriptionItem label={t('masterSku.primaryBarcode')}>
+            {sku(log.skuCode, log.customerId)?.barcode ? (
+              <BizCode>{sku(log.skuCode, log.customerId)?.barcode}</BizCode>
+            ) : (
+              <Empty />
+            )}
           </DescriptionItem>
           <DescriptionItem label={t('inventory.location')}>
             {!reserved && log.locationCode ? <BizCode>{log.locationCode}</BizCode> : <Empty />}
+          </DescriptionItem>
+          <DescriptionItem label={t('inventory.wmsBatchNo')}>
+            {(!reserved && log.wmsBatchNo) || <Empty />}
           </DescriptionItem>
           <DescriptionItem label={t('inventory.batchNo')}>{(!reserved && log.batchNo) || <Empty />}</DescriptionItem>
           <DescriptionItem label={t('inventory.quality')}>

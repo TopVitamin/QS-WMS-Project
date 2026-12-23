@@ -1,4 +1,5 @@
-import { Bell, Check, ChevronDown, Clock, Globe, PanelLeftClose, PanelLeftOpen, Search, Smartphone, Warehouse } from 'lucide-react'
+import { useWarehouseName } from '@/hooks/use-warehouse-name'
+import { Check, ChevronDown, Clock, Globe, PanelLeftClose, PanelLeftOpen, Search, Smartphone, Warehouse } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router'
@@ -13,40 +14,40 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { findMenuGroup, findMenuLeaf } from '@/config/menu'
+import { isDemoClock } from '@/lib/clock'
 import { formatDateTime, formatTzOffset } from '@/lib/format'
 import { useNow } from '@/hooks/use-now'
 import { useResetDemo } from '@/hooks/use-reset-demo'
-import { useDb } from '@/mock/db'
-import { warehouses } from '@/mock/seed'
+import { exchangeRatesToCny } from '@/config/currency'
+import { wmsLanguages, type Language } from '@/config/languages'
+import { warehouses } from '@/config/warehouses'
 import {
   useCurrentWarehouse,
+  useDisplayCurrency,
   useDisplayTimezone,
   useSettings,
-  type Language,
+  type CurrencyMode,
   type TimeMode,
   type UnitMode,
 } from '@/stores/settings'
+import { OpsAlertBell } from './ops-alert-bell'
 import { WmsCommandPalette } from './wms-command-palette'
-
-/** 语言名称按各自语言原文显示，不翻译 */
-const languages: { value: Language; label: string }[] = [
-  { value: 'zh-CN', label: '简体中文' }, // design-lint-ignore 语言名称按原文显示
-  { value: 'en-US', label: 'English' },
-]
 
 export function WmsTopbar() {
   const { t } = useTranslation()
   const location = useLocation()
   const settings = useSettings()
   const warehouse = useCurrentWarehouse()
-  const warehouseMasters = useDb((s) => s.warehouseMasters)
-  const warehouseName = (code: string, fallbackKey: string) =>
-    warehouseMasters.find((w) => w.code === code)?.name ?? t(fallbackKey)
+  const warehouseName = useWarehouseName()
   const tz = useDisplayTimezone()
+  const currency = useDisplayCurrency()
   const now = useNow()
   const resetDemo = useResetDemo()
   const [commandOpen, setCommandOpen] = useState(false)
@@ -93,18 +94,25 @@ export function WmsTopbar() {
                   <Warehouse data-icon="inline-start" className="size-3.5 text-primary" />
                   <BizCode className="text-xs font-medium text-foreground">{warehouse.code}</BizCode>
                   <span className="hidden whitespace-nowrap text-muted-foreground xl:inline">
-                    {warehouseName(warehouse.code, warehouse.nameKey)}
+                    {warehouseName(warehouse.code)}
                   </span>
                 </div>
                 <div className="h-3 w-px bg-border shrink-0" />
                 <div className="flex items-center gap-1 text-muted-foreground">
                   <Clock className="size-3" />
-                  <span className="text-xs tabular-nums">{formatDateTime(now.toISOString(), tz, 'HH:mm')}</span>
+                  <span className="text-xs tabular-nums">{formatDateTime(now.toISOString(), tz, 'MM-DD HH:mm')}</span>
                 </div>
                 <ChevronDown data-icon="inline-end" className="size-3 opacity-40 ml-0.5" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-72">
+              {isDemoClock() && (
+                <p className="px-2 pt-1.5 pb-1 text-xs text-muted-foreground">
+                  {t('ops.board.demoTime')} {formatDateTime(now.toISOString(), tz)}
+                  <br />
+                  {t('ops.board.demoTimeHint')}
+                </p>
+              )}
               <DropdownMenuLabel className="text-xs font-semibold text-foreground">
                 {t('common.warehouse')}
               </DropdownMenuLabel>
@@ -114,7 +122,7 @@ export function WmsTopbar() {
                   <div className="flex-1">
                     <div className="flex items-center gap-2">
                       <BizCode className="text-xs font-semibold">{w.code}</BizCode>
-                      <span className="text-sm">{warehouseName(w.code, w.nameKey)}</span>
+                      <span className="text-sm">{warehouseName(w.code)}</span>
                     </div>
                     <div className="text-xs text-muted-foreground">
                       {w.timezone} · {formatTzOffset(w.timezone)} · {w.currency}
@@ -152,6 +160,32 @@ export function WmsTopbar() {
                 <DropdownMenuRadioItem value="metric">{t('settings.unitMetric')}</DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="imperial">{t('settings.unitImperial')}</DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
+
+              <DropdownMenuSeparator />
+
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  {t('settings.displayCurrency')}
+                  <span className="ml-auto text-xs text-muted-foreground">{currency}</span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-56">
+                  <DropdownMenuRadioGroup
+                    value={settings.currencyMode}
+                    onValueChange={(v) => settings.setCurrencyMode(v as CurrencyMode)}
+                  >
+                    <DropdownMenuRadioItem value="auto">
+                      {t('settings.unitAuto')}
+                      <span className="ml-auto text-xs text-muted-foreground">{warehouse.currency}</span>
+                    </DropdownMenuRadioItem>
+                    {Object.keys(exchangeRatesToCny).map((code) => (
+                      <DropdownMenuRadioItem key={code} value={code}>
+                        {code}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                  <p className="px-2 py-1.5 text-xs text-muted-foreground">{t('settings.displayCurrencyHint')}</p>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
             </DropdownMenuContent>
           </DropdownMenu>
 
@@ -213,13 +247,13 @@ export function WmsTopbar() {
                   </DropdownMenuTrigger>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">
-                  {t('settings.language')} · {languages.find((l) => l.value === settings.language)?.label}
+                  {t('settings.language')} · {wmsLanguages.find((l) => l.value === settings.language)?.label}
                 </TooltipContent>
               </Tooltip>
               <DropdownMenuContent align="end" className="w-36">
                 <DropdownMenuLabel>{t('settings.language')}</DropdownMenuLabel>
                 <DropdownMenuRadioGroup value={settings.language} onValueChange={(v) => settings.setLanguage(v as Language)}>
-                  {languages.map((l) => (
+                  {wmsLanguages.map((l) => (
                     <DropdownMenuRadioItem key={l.value} value={l.value}>
                       {l.label}
                     </DropdownMenuRadioItem>
@@ -228,21 +262,8 @@ export function WmsTopbar() {
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* 消息通知 */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="relative size-8 text-muted-foreground hover:text-foreground"
-                  aria-label={t('common.notice')}
-                >
-                  <Bell className="size-4" />
-                  <span className="absolute top-2 right-2 size-1.5 rounded-full bg-primary" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">{t('common.notice')}</TooltipContent>
-            </Tooltip>
+            {/* 异常提醒：与工作台「异常」同一份数据 */}
+            <OpsAlertBell />
           </div>
 
           {/* 分割线2 */}
@@ -263,10 +284,8 @@ export function WmsTopbar() {
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem>{t('common.profile')}</DropdownMenuItem>
+              <DropdownMenuLabel>{settings.operator}</DropdownMenuLabel>
               <DropdownMenuItem onSelect={() => void resetDemo()}>{t('common.resetDemo')}</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem>{t('common.logout')}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

@@ -35,7 +35,8 @@ export function applyExpiredConversions(state: SeedData, at: string): number {
           c.warehouseCode === from.warehouseCode &&
           c.skus.some((k) => k.customerId === from.customerId && k.skuCode === from.skuCode),
       )
-    ) continue
+    )
+      continue
 
     const master = masterFor(from)
     if (!master?.expiryEnabled || !from.expiryDate) continue
@@ -62,6 +63,7 @@ export function applyExpiredConversions(state: SeedData, at: string): number {
         r.locationCode === from.locationCode &&
         (r.containerId ?? '') === (from.containerId ?? '') &&
         r.qualityType === 'DEFECTIVE' &&
+        (r.wmsBatchNo ?? '') === (from.wmsBatchNo ?? '') &&
         (r.batchNo ?? '') === (from.batchNo ?? '') &&
         (r.productionDate ?? '') === (from.productionDate ?? '') &&
         (r.expiryDate ?? '') === (from.expiryDate ?? ''),
@@ -75,6 +77,7 @@ export function applyExpiredConversions(state: SeedData, at: string): number {
         locationCode: from.locationCode,
         containerId: from.containerId,
         qualityType: 'DEFECTIVE' as QualityType,
+        wmsBatchNo: from.wmsBatchNo,
         batchNo: from.batchNo,
         productionDate: from.productionDate,
         expiryDate: from.expiryDate,

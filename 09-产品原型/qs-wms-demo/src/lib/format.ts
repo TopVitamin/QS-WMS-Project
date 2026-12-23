@@ -1,7 +1,8 @@
+import { nowMs } from '@/lib/clock'
 import dayjs from 'dayjs'
 import timezone from 'dayjs/plugin/timezone'
 import utc from 'dayjs/plugin/utc'
-import { exchangeRatesToCny } from '@/mock/seed'
+import { exchangeRatesToCny } from '@/config/currency'
 import type { CurrencyCode, Money, UnitSystem } from '@/types/wms'
 
 dayjs.extend(utc)
@@ -13,11 +14,23 @@ export function convertMoney(money: Money, to: CurrencyCode): Money {
   return { amount: cny / exchangeRatesToCny[to], currency: to }
 }
 
+/** 按币别分别合计：不同币别不能直接相加，也不先折算再相加 */
+export function sumMoney(lines: { value?: Money; qty: number }[]): Money[] {
+  const totals = new Map<CurrencyCode, number>()
+  lines.forEach(({ value, qty }) => {
+    if (!value || value.amount <= 0 || qty <= 0) return
+    totals.set(value.currency, (totals.get(value.currency) ?? 0) + value.amount * qty)
+  })
+  return [...totals].map(([currency, amount]) => ({ currency, amount }))
+}
+
+/** 金额：小数位按币别走（日元没有小数），数字格式按界面语言走 */
 export function formatMoney(money: Money, locale: string): string {
   return new Intl.NumberFormat(locale, {
     style: 'currency',
     currency: money.currency,
-    currencyDisplay: 'narrowSymbol',
+    // 用三位代码：美元和港元都写作 $，人民币和日元都写作 ¥，只看符号分不清
+    currencyDisplay: 'code',
   }).format(money.amount)
 }
 
@@ -31,7 +44,7 @@ export function formatDateTime(iso: string, tz: string, pattern = 'YYYY-MM-DD HH
 
 /** 时区缩写偏移，如 UTC-07:00 */
 export function formatTzOffset(tz: string): string {
-  return `UTC${dayjs().tz(tz).format('Z')}`
+  return `UTC${dayjs(nowMs()).tz(tz).format('Z')}`
 }
 
 export function formatWeight(grams: number, unit: UnitSystem): string {

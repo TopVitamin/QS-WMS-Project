@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { DocNoTail } from '@/components/biz/display'
+import { DueTag } from '@/components/biz/due-tag'
 import { StatusBadge, TagLabel } from '@/components/biz/status-badge'
 import { PdaListItem, PdaSection } from '@/components/pda/pda-card'
 import { PdaHeader } from '@/components/pda/pda-header'
@@ -13,7 +14,7 @@ import type { PickFlow } from './use-pick-flow'
 
 /** 选任务：混合波次必须扫波次号；单任务可扫任务号或出库单号。 */
 export function PickListStep({ flow }: { flow: PickFlow }) {
-  const { t, nav, openTasks } = flow
+  const { t, nav, openTasks, urgentOrder } = flow
   const [message, setMessage] = useState<ScanMessage>()
 
   const open = (task: OutboundPickTask) => nav.go('work', { no: task.no })
@@ -53,6 +54,7 @@ export function PickListStep({ flow }: { flow: PickFlow }) {
           {openTasks.map((task) => {
             const qty = taskTotals(task)
             const owner = taskOwnerDoc(task)
+            const urgent = urgentOrder(task)
             const openLines = task.lines.filter((l) => pickLineRemaining(l) > 0)
             return (
               <PdaListItem
@@ -67,14 +69,12 @@ export function PickListStep({ flow }: { flow: PickFlow }) {
               >
                 <div className="flex items-center gap-2">
                   <DocNoTail value={task.no} tail={4} className="text-base whitespace-nowrap" />
-                  <span className="ml-auto">
-                    <StatusBadge meta={outboundPickStatusMeta[task.status]} />
-                  </span>
+                  <span className="ml-auto">{urgent && <DueTag order={urgent} />}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                  {task.status === 'PICKING' && <StatusBadge meta={outboundPickStatusMeta[task.status]} />}
                   <TagLabel meta={pickSourceMeta[task.source]} />
                   {owner && <DocNoTail value={owner.no} tail={4} className="text-sm" />}
-                  {owner && <span>·</span>}
                   <span>
                     {t('outbound.pdaPick.taskMeta', {
                       stops: new Set(openLines.map((l) => l.locationCode)).size,

@@ -5,17 +5,24 @@ import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
+import { GoodsCell } from '@/components/biz/doc-cells'
+import { DueTag } from '@/components/biz/due-tag'
+import { ProductCell } from '@/components/biz/product-cell'
 import { DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
 import { StatusBadge, TagLabel } from '@/components/biz/status-badge'
 import { DetailSummaryBar } from '@/components/biz/summary-card'
 import { Button } from '@/components/ui/button'
-import { outboundStatusMeta, outboundWaveStatusMeta, waveMemberStatusMeta } from '@/config/status'
+import { outboundStatusMeta, outboundTypeMeta, outboundWaveStatusMeta, waveMemberStatusMeta } from '@/config/status'
+import { usePickWorkInsight } from '@/hooks/use-doc-insight'
 import { orderTotals, sum, taskTotals, waveStatus } from '@/lib/outbound-derive'
+import { toVerifyQty } from '@/lib/outbound-verify'
 import { openTask } from '@/mock/outbound-actions'
 import { useDb, useLookups } from '@/mock/db'
 import { useSettings } from '@/stores/settings'
 import type { OutboundOrder, PickLine, PickShare } from '@/types/outbound'
+import { WorkInsightSections } from './work-insight'
 import { outboundLogColumns, outboundLogs } from './outbound-log-columns'
+import { WaveSource } from './wave-source'
 import { OutboundNotFound, useBackTo } from './shared'
 
 type MemberRow = { seq: number; no: string; order?: OutboundOrder; share: number }
@@ -33,6 +40,7 @@ export function OutboundWaveDetailPage() {
   const orders = useDb((s) => s.outboundOrders)
   const auditLogs = useDb((s) => s.auditLogs)
   const warehouseMasters = useDb((s) => s.warehouseMasters)
+  const workOf = usePickWorkInsight()
   const { customerCode, customerName, sku } = useLookups()
   const task = tasks.find((x) => x.no === wave?.taskNo)
 
@@ -86,6 +94,31 @@ export function OutboundWaveDetailPage() {
           return s ? <StatusBadge meta={outboundStatusMeta[s]} /> : <Empty />
         },
       }),
+      col.accessor((m) => m.order?.type, {
+        id: 'type',
+        header: t('outbound.ui.type'),
+        cell: ({ getValue }) => {
+          const type = getValue()
+          return type ? <TagLabel meta={outboundTypeMeta[type]} /> : <Empty />
+        },
+      }),
+      col.display({
+        id: 'goods',
+        header: t('insight.goods'),
+        cell: ({ row }) => (
+          <GoodsCell lines={(row.original.order?.items ?? []).map((l) => ({ skuCode: l.skuCode, qty: l.demandQty }))} />
+        ),
+      }),
+      col.accessor((m) => m.order?.channelCode ?? '', {
+        id: 'channel',
+        header: t('outbound.ui.channel'),
+        cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
+      }),
+      col.display({
+        id: 'due',
+        header: t('ops.due.column'),
+        cell: ({ row }) => (row.original.order ? <DueTag order={row.original.order} /> : <Empty />),
+      }),
       qty('demand'),
       col.accessor('share', {
         header: t('outbound.ui.shareQty'),
@@ -114,7 +147,10 @@ export function OutboundWaveDetailPage() {
       col.accessor((r) => r.line.skuCode, {
         id: 'sku',
         header: t('outbound.ui.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue())?.name} />,
+        cell: ({ getValue }) => {
+          const master = sku(getValue(), wave?.customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor((r) => r.line.batchNo ?? '', {
         id: 'batch',
@@ -139,7 +175,7 @@ export function OutboundWaveDetailPage() {
         cell: ({ getValue }) => <Num value={getValue()} />,
       }),
     ])
-  }, [navigate, sku, t])
+  }, [navigate, sku, t, wave?.customerId])
 
   const logColumns = useMemo(() => outboundLogColumns(t), [t])
 
@@ -166,6 +202,13 @@ export function OutboundWaveDetailPage() {
           {status === 'RELEASED' && task && openTask(task) && (
             <Button variant="outline" asChild>
               <Link to={`/pda/pick?step=work&no=${task.no}`}>{t('outbound.ui.goPick')}</Link>
+            </Button>
+          )}
+          {status === 'COMPLETED' && members.some((m) => m.order && toVerifyQty(m.order) > 0) && (
+            <Button variant="outline" asChild>
+              <Link to={`/wms/outbound/secondary-sort?wave=${encodeURIComponent(wave.no)}`}>
+                {t('outbound.ui.goSecondarySort')}
+              </Link>
             </Button>
           )}
         </>
@@ -199,6 +242,9 @@ export function OutboundWaveDetailPage() {
           <DescriptionItem label={t('outbound.ui.waveOrderCount')}>
             <Num value={wave.members.length} />
           </DescriptionItem>
+          <DescriptionItem label={t('outbound.ui.waveSource')}>
+            <WaveSource ruleCode={wave.ruleCode} />
+          </DescriptionItem>
           <DescriptionItem label={t('outbound.ui.createdAt')}>
             <DateTime value={wave.createdAt} />
           </DescriptionItem>
@@ -207,6 +253,8 @@ export function OutboundWaveDetailPage() {
           </DescriptionItem>
         </Descriptions>
       </Section>
+
+      <WorkInsightSections work={workOf(task ? [task] : [], wave.members)} />
 
       <DetailTabs
         param="tab"

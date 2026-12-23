@@ -6,6 +6,7 @@ import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
+import { ProductCell } from '@/components/biz/product-cell'
 import { FormField, FormGrid } from '@/components/biz/form-field'
 import { OptionSelect } from '@/components/biz/option-select'
 import { DetailOverview, DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
@@ -141,7 +142,10 @@ function EntryWorkspace({ task }: { task: OutboundPickTask }) {
       const before = useDb.getState().outboundPickTasks.find((x) => x.no === task.no)?.lines ?? task.lines
       const res = useDb
         .getState()
-        .outboundAction({ type: 'SHORTAGE', no: task.no, lineId: line.id, qty: shortQty, reason: draft.reason! }, operator)
+        .outboundAction(
+          { type: 'SHORTAGE', no: task.no, lineId: line.id, qty: shortQty, reason: draft.reason! },
+          operator,
+        )
       if (!res.ok) {
         // 实拣已生效，只保留缺货部分让文员改
         setDraft({ ...draft, picked: '' })
@@ -184,7 +188,11 @@ function EntryWorkspace({ task }: { task: OutboundPickTask }) {
   return (
     <PageContainer
       title={
-        <DetailTitle title={t('outbound.entry.pickTitle')} code={task.no} status={outboundPickStatusMeta[task.status]} />
+        <DetailTitle
+          title={t('outbound.entry.pickTitle')}
+          code={task.no}
+          status={outboundPickStatusMeta[task.status]}
+        />
       }
       actions={
         <Button variant="outline" asChild>
@@ -273,7 +281,11 @@ function EntryWorkspace({ task }: { task: OutboundPickTask }) {
                     placeholder={t('common.selectPlaceholder')}
                   />
                 </FormField>
-                <FormField label={t('outbound.entry.pickedQty')} required hint={line ? t('outbound.entry.remain', { count: remain }) : undefined}>
+                <FormField
+                  label={t('outbound.entry.pickedQty')}
+                  required
+                  hint={line ? t('outbound.entry.remain', { count: remain }) : undefined}
+                >
                   <Input
                     ref={pickedRef}
                     type="number"
@@ -382,7 +394,10 @@ function EntryTabs({
       }),
       col.accessor('skuCode', {
         header: t('outbound.ui.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue())?.name} className="max-w-64" />,
+        cell: ({ getValue }) => {
+          const master = sku(getValue(), task.customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor((line) => line.containerId ?? '', {
         id: 'container',
@@ -412,7 +427,7 @@ function EntryTabs({
         ),
       }),
     ])
-  }, [onPick, sku, t])
+  }, [onPick, sku, t, task.customerId])
 
   const recordColumns = useMemo(() => {
     const col = createDataColumns<RecordRow>()
@@ -426,7 +441,10 @@ function EntryTabs({
       col.accessor((r) => r.line.skuCode, {
         id: 'sku',
         header: t('outbound.ui.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue())?.name} className="max-w-64" />,
+        cell: ({ getValue }) => {
+          const master = sku(getValue(), task.customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor('orderNo', {
         header: t('outbound.ui.no'),
@@ -447,7 +465,7 @@ function EntryTabs({
       col.accessor('operator', { header: t('outbound.ui.operator') }),
       col.accessor('at', { header: t('outbound.ui.time'), cell: ({ getValue }) => <DateTime value={getValue()} /> }),
     ])
-  }, [navigate, sku, t])
+  }, [navigate, sku, t, task.customerId])
 
   return (
     <DetailTabs
@@ -458,7 +476,13 @@ function EntryTabs({
           label: t('outbound.entry.linesTab'),
           count: lineRows.length,
           content: (
-            <DataTable data={lineRows} columns={lineColumns} getRowId={(l) => l.id} selectable={false} paginate={false} />
+            <DataTable
+              data={lineRows}
+              columns={lineColumns}
+              getRowId={(l) => l.id}
+              selectable={false}
+              paginate={false}
+            />
           ),
         },
         {

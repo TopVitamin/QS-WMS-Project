@@ -1,4 +1,4 @@
-import type { InventoryRecord, Location, SkuMaster } from '@/types/wms'
+import type { InventoryRecord, SkuMaster } from '@/types/wms'
 import type { OutboundData, OutboundItem, OutboundOrder, OutboundType } from '@/types/outbound'
 import { applyOutboundAction, emptyOutboundData, orderAssignments } from './outbound-actions'
 import type { SeedData } from './seed'
@@ -44,7 +44,9 @@ export function resetOutboundSeedInventory(inventory: InventoryRecord[], warehou
   })
   set(`${prefix}6`, { onHandQty: 6, qualityType: 'GOOD', customerId: 'C10031', skuCode: 'CABLE-01' })
   inventory
-    .filter((r) => r.warehouseCode === warehouseCode && r.id.startsWith(prefix) && !r.id.match(new RegExp(`${prefix}[0-6]$`)))
+    .filter(
+      (r) => r.warehouseCode === warehouseCode && r.id.startsWith(prefix) && !r.id.match(new RegExp(`${prefix}[0-6]$`)),
+    )
     .forEach((r) => {
       r.onHandQty = 0
       r.allocatedQty = 0
@@ -56,7 +58,6 @@ type OrderLineInput = { skuCode: string; demandQty: number; reservedQty?: number
 /** 课程演示库存，与入库产生的库存放在同一账内。数量及收件资料均为样例。 */
 export function createOutboundSeed(
   inventory: InventoryRecord[],
-  locations: Location[],
   skuMasters: SkuMaster[],
   warehouseCodes: string[],
 ): OutboundData {
@@ -75,6 +76,7 @@ export function createOutboundSeed(
       expiryEnabled: true,
       shelfLifeDays: 365,
       // 剩余不足 90 天为临期，过了有效期为过期（库存查询按仓库当地日期计算效期等级）
+      inboundDays: 180,
       nearExpiryDays: 90,
       expiredDays: 0,
     })
@@ -105,17 +107,6 @@ export function createOutboundSeed(
     return undefined
   }
   warehouseCodes.forEach((warehouseCode, wi) => {
-    if (!locations.some((l) => l.warehouseCode === warehouseCode && l.code === 'STAGE-OUT-01'))
-      locations.push({ warehouseCode, code: 'STAGE-OUT-01', zone: 'STAGE-OUT', type: 'STAGING' })
-    ;['A-01-01', 'A-01-02', 'B-01-01', 'B-01-02', 'DEFECT-01'].forEach((code) => {
-      if (!locations.some((l) => l.warehouseCode === warehouseCode && l.code === code))
-        locations.push({
-          warehouseCode,
-          code,
-          zone: code[0],
-          type: code === 'DEFECT-01' ? 'DEFECT' : code[0] === 'A' ? 'PICK' : 'STORAGE',
-        })
-    })
     let invSeq = 0
     const add = (skuCode: string, qty: number, locationCode = 'A-01-01', extra: Partial<InventoryRecord> = {}) => {
       const row: InventoryRecord = {
@@ -139,6 +130,7 @@ export function createOutboundSeed(
           r.skuCode === row.skuCode &&
           r.locationCode === row.locationCode &&
           (r.containerId ?? '') === (row.containerId ?? '') &&
+          (r.wmsBatchNo ?? '') === (row.wmsBatchNo ?? '') &&
           (r.batchNo ?? '') === (row.batchNo ?? '') &&
           (r.productionDate ?? '') === (row.productionDate ?? '') &&
           (r.expiryDate ?? '') === (row.expiryDate ?? '') &&
@@ -189,11 +181,16 @@ export function createOutboundSeed(
           ? [{ skuCode: lines, demandQty: demandQty!, reservedQty: reservedQty ?? demandQty! }]
           : lines
       const no = `OB-20261015-${String(
-        warehouseCode === LA ? ++laOrderIndex : wi * 100 + d.outboundOrders.filter((o) => o.warehouseCode === warehouseCode).length + 1,
+        warehouseCode === LA
+          ? ++laOrderIndex
+          : wi * 100 + d.outboundOrders.filter((o) => o.warehouseCode === warehouseCode).length + 1,
       ).padStart(4, '0')}`
       const { recipient, address } = consignee(type, seedCity[warehouseCode] ?? warehouseCode)
       const createdAt = new Date(
-        new Date(SEED_DAY).getTime() + (opts?.createdOffsetMin ?? d.outboundOrders.filter((o) => o.warehouseCode === warehouseCode).length) * 30 * 60_000,
+        new Date(SEED_DAY).getTime() +
+          (opts?.createdOffsetMin ?? d.outboundOrders.filter((o) => o.warehouseCode === warehouseCode).length) *
+            30 *
+            60_000,
       ).toISOString()
       const items: OutboundItem[] = itemRows.map((l, i) => ({
         lineNo: i + 1,
@@ -239,7 +236,10 @@ export function createOutboundSeed(
     order('B2C', 'CABLE-01', 1)
 
     if (warehouseCode === LA) {
-      order('B2C', [{ skuCode: 'CABLE-01', demandQty: 2 }, { skuCode: 'SN-DEMO-01', demandQty: 1 }])
+      order('B2C', [
+        { skuCode: 'CABLE-01', demandQty: 2 },
+        { skuCode: 'SN-DEMO-01', demandQty: 1 },
+      ])
       order('B2C', 'CABLE-01', 1)
       order('B2C', 'CABLE-01', 4)
       order('B2C', 'CABLE-01', 3)
@@ -248,8 +248,14 @@ export function createOutboundSeed(
       order('B2C', 'CABLE-01', 1)
       order('B2C', 'CABLE-01', 5)
       // 0019、0020：两个库位（A-01-01 线材、A-01-02 SN 商品），演示 PDA 按库位自动跳站与管理端录入
-      order('B2C', [{ skuCode: 'CABLE-01', demandQty: 3 }, { skuCode: 'SN-DEMO-01', demandQty: 1 }])
-      order('B2C', [{ skuCode: 'CABLE-01', demandQty: 1 }, { skuCode: 'SN-DEMO-01', demandQty: 1 }])
+      order('B2C', [
+        { skuCode: 'CABLE-01', demandQty: 3 },
+        { skuCode: 'SN-DEMO-01', demandQty: 1 },
+      ])
+      order('B2C', [
+        { skuCode: 'CABLE-01', demandQty: 1 },
+        { skuCode: 'SN-DEMO-01', demandQty: 1 },
+      ])
       // 0021～0026：波次演示；两两一组，覆盖已完成、全部取消、单成员取消
       order('B2C', 'CABLE-01', 1)
       order('B2C', 'CABLE-01', 1)
@@ -315,7 +321,7 @@ export function playOutboundSeedFlows(seed: SeedData): SeedData {
       no: orderNo,
       method: 'PACK',
       containerType: isFba ? 'BOX' : 'PACKAGE',
-      containerNo: isFba ? `BOX-${orderNo}` : `PKG-${orderNo}`,
+      containerNo: isFba ? `BOX-${orderNo}` : `${orderNo}-01`,
       weightKg: isFba ? undefined : 0.4,
       lines,
     })
@@ -332,7 +338,7 @@ export function playOutboundSeedFlows(seed: SeedData): SeedData {
       no: shipped,
       method: 'PACK',
       containerType: 'PACKAGE',
-      containerNo: `PKG-${shipped}`,
+      containerNo: `${shipped}-01`,
       weightKg: 0.4,
       lines: [{ assignmentId: a1.id, qty: a1.activeQty, serialNos: [] }],
     })

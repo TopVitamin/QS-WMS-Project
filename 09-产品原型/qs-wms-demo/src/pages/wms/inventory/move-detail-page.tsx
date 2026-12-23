@@ -5,6 +5,7 @@ import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
+import { ProductCell } from '@/components/biz/product-cell'
 import { DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
 import { TagLabel } from '@/components/biz/status-badge'
 import { Button } from '@/components/ui/button'
@@ -54,7 +55,10 @@ export function MoveDetailPage() {
       col.accessor('lineNo', { header: t('inventory.lineNo'), meta: { align: 'right' } }),
       col.accessor('skuCode', {
         header: t('inventory.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue())?.name} className="max-w-56" />,
+        cell: ({ getValue }) => {
+          const master = sku(getValue(), move?.customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor('sourceLocation', {
         header: t('inventory.move.sourceLocation'),
@@ -63,6 +67,11 @@ export function MoveDetailPage() {
       col.accessor('targetLocation', {
         header: t('inventory.move.targetLocation'),
         cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
+      }),
+      col.accessor((l) => l.containerId?.split('::')[1] ?? '', {
+        id: 'container',
+        header: t('inventory.containerNo'),
+        cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
       }),
       col.accessor((l) => l.batchNo ?? '', {
         id: 'batch',
@@ -92,7 +101,7 @@ export function MoveDetailPage() {
         cell: ({ getValue }) => logLink(getValue()),
       }),
     ])
-  }, [numbers, openLog, sku, t])
+  }, [numbers, openLog, sku, t, move?.customerId])
   const auditColumns = useMemo(() => inventoryAuditColumns(t), [t])
 
   if (!move) return <InventoryNotFound title={t('inventory.move.notFound')} backTo={backTo} />

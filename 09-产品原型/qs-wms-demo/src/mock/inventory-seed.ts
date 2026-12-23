@@ -25,7 +25,15 @@ const CITY: Record<string, string> = {
 
 type BalanceKey = Pick<
   InventoryRecord,
-  'warehouseCode' | 'customerId' | 'skuCode' | 'locationCode' | 'qualityType' | 'batchNo' | 'productionDate' | 'expiryDate'
+  | 'warehouseCode'
+  | 'customerId'
+  | 'skuCode'
+  | 'locationCode'
+  | 'qualityType'
+  | 'wmsBatchNo'
+  | 'batchNo'
+  | 'productionDate'
+  | 'expiryDate'
   | 'containerId'
 >
 
@@ -45,7 +53,18 @@ interface Movement {
 }
 
 const balanceKey = (k: BalanceKey) =>
-  [k.warehouseCode, k.customerId, k.skuCode, k.locationCode, k.containerId ?? '', k.batchNo ?? '', k.productionDate ?? '', k.expiryDate ?? '', k.qualityType].join('|')
+  [
+    k.warehouseCode,
+    k.customerId,
+    k.skuCode,
+    k.locationCode,
+    k.containerId ?? '',
+    k.wmsBatchNo ?? '',
+    k.batchNo ?? '',
+    k.productionDate ?? '',
+    k.expiryDate ?? '',
+    k.qualityType,
+  ].join('|')
 
 /**
  * 种子里直接写入的业务事实回放成流水：入库收货记录、已完成上架单，以及出库种子单据的初始预占。
@@ -53,8 +72,9 @@ const balanceKey = (k: BalanceKey) =>
  */
 function openingLedger(seed: SeedData): InventoryLog[] {
   const moves: Movement[] = []
-  const releasedContainers = new Set(seed.containers.filter((c) => c.status === 'RELEASED')
-    .map((c) => containerIdOf(c.warehouseCode, c.containerNo)))
+  const releasedContainers = new Set(
+    seed.containers.filter((c) => c.status === 'RELEASED').map((c) => containerIdOf(c.warehouseCode, c.containerNo)),
+  )
   seed.receiptRecords.forEach((r) =>
     r.lines.forEach((l) =>
       (
@@ -74,6 +94,7 @@ function openingLedger(seed: SeedData): InventoryLog[] {
               locationCode: r.stagingLocationCode,
               containerId: l.containerId ?? containerIdOf(r.warehouseCode, l.containerNo),
               qualityType,
+              wmsBatchNo: l.wmsBatchNo,
               batchNo: l.batchNo,
               productionDate: l.productionDate,
               expiryDate: l.expiryDate,
@@ -111,6 +132,7 @@ function openingLedger(seed: SeedData): InventoryLog[] {
             customerId: p.customerId,
             skuCode: a.skuCode,
             qualityType: p.qualityType,
+            wmsBatchNo: plan?.wmsBatchNo,
             batchNo: plan?.batchNo,
             productionDate: plan?.productionDate,
             expiryDate: plan?.expiryDate,
@@ -118,7 +140,15 @@ function openingLedger(seed: SeedData): InventoryLog[] {
           const containerId = p.containerId ?? containerIdOf(p.warehouseCode, p.containerNo)
           moves.push({ ...base, key: { ...key, containerId, locationCode: p.stagingLocationCode }, change: -a.qty })
           // 已拆散容器的落位库存为散件，与种子库存最终使用的余额维度一致。
-          moves.push({ ...base, key: { ...key, containerId: releasedContainers.has(containerId) ? undefined : containerId, locationCode: a.locationCode }, change: a.qty })
+          moves.push({
+            ...base,
+            key: {
+              ...key,
+              containerId: releasedContainers.has(containerId) ? undefined : containerId,
+              locationCode: a.locationCode,
+            },
+            change: a.qty,
+          })
         }),
     )
   // 期初：出库种子直接写入的演示库存没有来源单据，算作回放前已有的数量；
@@ -131,7 +161,15 @@ function openingLedger(seed: SeedData): InventoryLog[] {
     .filter((l) => l.level === 'DETAIL')
     .forEach((l) => {
       const record = l.inventoryId ? seed.inventory.find((r) => r.id === l.inventoryId) : undefined
-      shift(balanceKey({ ...l, productionDate: record?.productionDate, qualityType: l.qualityType ?? 'GOOD' }), -l.qtyChange)
+      shift(
+        balanceKey({
+          ...l,
+          productionDate: record?.productionDate,
+          wmsBatchNo: l.wmsBatchNo ?? record?.wmsBatchNo,
+          qualityType: l.qualityType ?? 'GOOD',
+        }),
+        -l.qtyChange,
+      )
     })
   const logs: InventoryLog[] = []
   const pairs = new Map<string, InventoryLog>()
@@ -262,7 +300,8 @@ export function playInventorySeedFlows(seed: SeedData): SeedData {
       throw new Error(`inventory seed: no stock ${warehouseCode} ${skuCode} @${locationCode}`)
     })()
 
-  s.warehouses.forEach((w, wi) => {
+  // 深圳仓的演示数据单独在 domestic-seed 里推进，这里只跑海外四仓
+  s.warehouses.filter((w) => w.kind === 'OVERSEAS').forEach((w, wi) => {
     const code = w.code
     const at = (day: number, hour: number) =>
       `2026-10-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:${String(wi * 10).padStart(2, '0')}:00.000Z`

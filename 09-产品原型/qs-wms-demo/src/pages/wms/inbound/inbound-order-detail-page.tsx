@@ -1,4 +1,3 @@
-import { isInboundArrivalMethod } from '@/types/inbound'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
@@ -9,6 +8,7 @@ import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailOverview, DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
+import { ProductCell } from '@/components/biz/product-cell'
 import { ActionLink } from '@/components/biz/row-actions'
 import { StatusBadge, TagLabel } from '@/components/biz/status-badge'
 import { SummaryCard, SummaryMetrics, SummaryProgress } from '@/components/biz/summary-card'
@@ -30,8 +30,8 @@ import { useDb, useLookups } from '@/mock/db'
 import { useSettings } from '@/stores/settings'
 import type { InboundException, PutawayOrder, ReceiptRecord } from '@/types/inbound'
 import type { InboundOrderLine } from '@/types/wms'
+import { InboundArrivalSections } from './inbound-arrival-sections'
 import { InboundPutawaySheet } from './inbound-putaway-sheet'
-import { InboundReceiptSheet } from './inbound-receipt-sheet'
 import { InboundCancelDialog, InboundChangeDialog, InboundUpstreamPanel } from './inbound-upstream'
 import { auditLogColumns } from './audit-log-columns'
 import { ReceiptCloseDialog } from './receipt-close-dialog'
@@ -53,7 +53,6 @@ export function InboundOrderDetailPage() {
   const warehouseMasters = useDb((s) => s.warehouseMasters)
 
   const order = inboundNo ? getOrder(inboundNo) : undefined
-  const [receipt, setReceipt] = useState<ReceiptRecord>()
   const [putaway, setPutaway] = useState<PutawayOrder>()
   const [closeOpen, setCloseOpen] = useState(false)
   const [upstream, setUpstream] = useState<'change' | 'cancel'>()
@@ -67,19 +66,12 @@ export function InboundOrderDetailPage() {
     const col = createDataColumns<InboundOrderLine>()
     return col.columns([
       col.accessor('lineNo', { header: t('inbound.lineNo'), meta: { align: 'right' } }),
-      col.accessor('skuCode', { header: t('common.sku'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
       col.accessor('skuCode', {
-        id: 'skuBarcode',
-        header: t('common.productBarcode'),
+        header: t('common.product'),
         cell: ({ getValue }) => {
-          const barcode = sku(getValue(), order?.customerId)?.barcode
-          return barcode ? <BizCode>{barcode}</BizCode> : <Empty />
+          const master = sku(getValue(), order?.customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
         },
-      }),
-      col.accessor('skuCode', {
-        id: 'skuName',
-        header: t('masterSku.name'),
-        cell: ({ getValue }) => sku(getValue(), order?.customerId)?.name ?? getValue(),
       }),
       col.accessor('status', {
         header: t('common.status'),
@@ -232,21 +224,7 @@ export function InboundOrderDetailPage() {
             <DescriptionItem label={t('common.warehouse')}>
               <CodeName code={order.warehouseCode} name={warehouseName} />
             </DescriptionItem>
-            <DescriptionItem label={t('inbound.arrivalMethod')}>
-              {isInboundArrivalMethod(order.arrivalMethod) ? t(`enum.arrivalMethod.${order.arrivalMethod}`) : <Empty />}
-            </DescriptionItem>
-            <DescriptionItem label={t('inbound.containerNo')}>
-              {order.containerNo ? <BizCode>{order.containerNo}</BizCode> : <Empty />}
-            </DescriptionItem>
-            <DescriptionItem label={t('inbound.eta')}>
-              <DateTime value={order.etaAt} pattern="YYYY-MM-DD" />
-            </DescriptionItem>
-            <DescriptionItem label={t('inbound.firstArrival')}>
-              <DateTime value={order.firstArrivalAt} />
-            </DescriptionItem>
-            <DescriptionItem label={t('inbound.trackingNos')} multiline>
-              {order.trackingNos ? <BizCode className="whitespace-pre-line">{order.trackingNos}</BizCode> : <Empty />}
-            </DescriptionItem>
+            <DescriptionItem label={t('insight.messageSource')}>{order.messageSource || <Empty />}</DescriptionItem>
             <DescriptionItem label={t('common.createdAt')}>
               <DateTime value={order.createdAt} />
             </DescriptionItem>
@@ -273,6 +251,8 @@ export function InboundOrderDetailPage() {
         </Section>
       </DetailOverview>
 
+      <InboundArrivalSections order={order} />
+
       <DetailTabs
         param="tab"
         items={[
@@ -296,7 +276,9 @@ export function InboundOrderDetailPage() {
             content: (
               <DataTable
                 data={[...receipts].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))}
-                columns={receiptTabColumns(t, setReceipt)}
+                columns={receiptTabColumns(t, (receiptNo) =>
+                  navigate(`/wms/inbound/orders/${inboundNo}/receipts/${receiptNo}`, { state: { listSearch } }),
+                )}
                 getRowId={(r) => r.receiptNo}
                 selectable={false}
                 emptyText={t('inbound.tabs.empty.receipts')}
@@ -328,7 +310,10 @@ export function InboundOrderDetailPage() {
             content: (
               <DataTable
                 data={exceptions}
-                columns={exceptionTabColumns(t, (code) => sku(code, order?.customerId)?.name ?? code)}
+                columns={exceptionTabColumns(t, (code) => {
+                  const master = sku(code, order?.customerId)
+                  return { name: master?.name, barcode: master?.barcode }
+                })}
                 getRowId={(e) => e.exceptionNo}
                 selectable={false}
                 emptyText={t('inbound.tabs.empty.exceptions')}
@@ -358,7 +343,6 @@ export function InboundOrderDetailPage() {
         ]}
       />
 
-      <InboundReceiptSheet record={receipt} onClose={() => setReceipt(undefined)} />
       <InboundPutawaySheet order={putaway} onClose={() => setPutaway(undefined)} />
       {upstream === 'change' && <InboundChangeDialog order={order} onClose={() => setUpstream(undefined)} />}
       {upstream === 'cancel' && <InboundCancelDialog order={order} onClose={() => setUpstream(undefined)} />}
@@ -377,14 +361,14 @@ export function InboundOrderDetailPage() {
   )
 }
 
-/** 收货记录：点收货单号打开右侧抽屉（与上架单一致，不另设「查看」列） */
-function receiptTabColumns(t: Translate, onView: (r: ReceiptRecord) => void) {
+/** 收货记录：点收货单号进入独立详情页（明细字段较多，不再用右侧窄抽屉） */
+function receiptTabColumns(t: Translate, onOpen: (receiptNo: string) => void) {
   const col = createDataColumns<ReceiptRecord>()
   return col.columns([
     col.accessor('receiptNo', {
       header: t('inbound.receiptNo'),
       meta: { pin: 'left' },
-      cell: ({ row }) => <DocNo onClick={() => onView(row.original)}>{row.original.receiptNo}</DocNo>,
+      cell: ({ row }) => <DocNo onClick={() => onOpen(row.original.receiptNo)}>{row.original.receiptNo}</DocNo>,
     }),
     col.accessor('receivedAt', {
       header: t('inbound.receiptTime'),
@@ -472,7 +456,7 @@ function putawayTabColumns(t: Translate, onOpen: (putawayNo: string) => void, on
   ])
 }
 
-function exceptionTabColumns(t: Translate, skuName: (code: string) => string) {
+function exceptionTabColumns(t: Translate, skuInfo: (code: string) => { name?: string; barcode?: string }) {
   const col = createDataColumns<InboundException>()
   return col.columns([
     col.accessor('exceptionNo', {
@@ -480,11 +464,12 @@ function exceptionTabColumns(t: Translate, skuName: (code: string) => string) {
       cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
     }),
     col.accessor('type', { header: t('inbound.exceptionType'), cell: () => t('inbound.exceptionReject') }),
-    col.accessor('skuCode', { header: t('common.sku'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
     col.accessor('skuCode', {
-      id: 'skuName',
-      header: t('masterSku.name'),
-      cell: ({ getValue }) => skuName(getValue()),
+      header: t('common.product'),
+      cell: ({ getValue }) => {
+        const info = skuInfo(getValue())
+        return <ProductCell code={getValue()} barcode={info.barcode} name={info.name} />
+      },
     }),
     col.accessor('qty', {
       header: t('inbound.exceptionQty'),

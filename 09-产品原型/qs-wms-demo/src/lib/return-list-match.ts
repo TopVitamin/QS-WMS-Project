@@ -7,6 +7,7 @@ export interface ReturnListFilters {
   customerId: string
   sourceType: string
   trackingNo: string
+  buyerName: string
   creationMethod: string
   returnReason: string
   originalSalesNo: string
@@ -24,8 +25,9 @@ export const emptyReturnListFilters: ReturnListFilters = {
   customerId: FILTER_ALL,
   sourceType: FILTER_ALL,
   trackingNo: '',
+  buyerName: '',
   creationMethod: FILTER_ALL,
-  returnReason: FILTER_ALL,
+  returnReason: '',
   originalSalesNo: '',
   originalOutboundNo: '',
   originalTrackingNo: '',
@@ -51,6 +53,7 @@ export function matchReturn(order: ReturnOrder, warehouseCode: string, f: Return
     matchesDocNo(order.returnNo, f.returnNo) &&
     contains(order.upstreamNo, f.upstreamNo) &&
     contains(order.trackingNo, f.trackingNo) &&
+    contains(order.buyerName, f.buyerName) &&
     contains(order.originalSalesNo, f.originalSalesNo) &&
     contains(order.originalOutboundNo, f.originalOutboundNo) &&
     contains(order.originalTrackingNo, f.originalTrackingNo) &&
@@ -58,7 +61,7 @@ export function matchReturn(order: ReturnOrder, warehouseCode: string, f: Return
     (f.customerId === FILTER_ALL || order.customerId === f.customerId) &&
     (f.sourceType === FILTER_ALL || order.sourceType === f.sourceType) &&
     (f.creationMethod === FILTER_ALL || returnCreationMethod(order) === f.creationMethod) &&
-    (f.returnReason === FILTER_ALL || order.returnReason === f.returnReason) &&
+    contains(order.returnReason, f.returnReason) &&
     inDateRange(order.createdAt, f.createdFrom, f.createdTo) &&
     inDateRange(order.completedAt, f.completedFrom, f.completedTo)
   )

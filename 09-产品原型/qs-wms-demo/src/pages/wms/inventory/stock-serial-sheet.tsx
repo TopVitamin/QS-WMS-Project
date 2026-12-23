@@ -81,7 +81,14 @@ export function StockSerialSheet({ row, onClose }: { row?: SerialRow; onClose: (
       <Section title={t('inventory.stock.currentState')}>
         <Descriptions columns={3}>
           <DescriptionItem label={t('inventory.sku')}>
-            <CodeName code={row.skuCode} name={sku(row.skuCode)?.name} />
+            <CodeName code={row.skuCode} name={sku(row.skuCode, row.customerId)?.name} />
+          </DescriptionItem>
+          <DescriptionItem label={t('masterSku.primaryBarcode')}>
+            {sku(row.skuCode, row.customerId)?.barcode ? (
+              <BizCode>{sku(row.skuCode, row.customerId)?.barcode}</BizCode>
+            ) : (
+              <Empty />
+            )}
           </DescriptionItem>
           <DescriptionItem label={t('inventory.owner')}>
             <CodeName code={customerCode(row.customerId)} name={customerName(row.customerId)} />

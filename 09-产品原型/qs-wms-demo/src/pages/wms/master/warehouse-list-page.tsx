@@ -82,6 +82,12 @@ export function WarehouseListPage() {
         enableSorting: false,
         meta: { label: t('masterWarehouse.name') },
       }),
+      col.accessor('kind', {
+        header: t('masterWarehouse.kind'),
+        enableSorting: false,
+        meta: { label: t('masterWarehouse.kind') },
+        cell: ({ getValue }) => t(`masterWarehouse.kindOption.${getValue()}`),
+      }),
       col.accessor('timezone', {
         header: t('masterWarehouse.timezone'),
         enableSorting: false,

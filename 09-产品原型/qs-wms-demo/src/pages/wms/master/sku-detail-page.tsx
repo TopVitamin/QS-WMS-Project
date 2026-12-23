@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Navigate, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
-import { BizCode, CodeName, Empty } from '@/components/biz/display'
+import { BizCode, CodeName, Empty, Money } from '@/components/biz/display'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { MasterAuditPanel } from '@/components/biz/master-audit-panel'
 import { MasterDetailActions } from '@/components/biz/master-detail-actions'
@@ -16,7 +16,7 @@ import { usageStatusMeta } from '@/config/status'
 import { useConfirm } from '@/hooks/use-confirm'
 import { useSkuMasterStatusToggle } from '@/hooks/use-sku-master-status'
 import { findSkuMaster, PRODUCT_FORM_I18N, skuEditPath } from '@/lib/sku-master'
-import { useDb } from '@/mock/db'
+import { useDb, useLookups } from '@/mock/db'
 import type { SkuBarcode, UsageStatus } from '@/types/wms'
 import { SkuBarcodeDialog, type SkuBarcodeDialogState } from './sku-barcode-dialog'
 
@@ -34,6 +34,8 @@ export function SkuDetailPage() {
   const [barcodeDialog, setBarcodeDialog] = useState<SkuBarcodeDialogState>(null)
 
   const master = ownerCode && skuCode ? findSkuMaster(skuMasters, ownerCode, skuCode) : undefined
+  const { sku } = useLookups()
+  const declaredValue = master && sku(master.code, master.customerId)?.declaredValue
   const ownerName = customers.find((c) => c.code === ownerCode)?.name
 
   const barcodes = useMemo(
@@ -135,6 +137,9 @@ export function SkuDetailPage() {
           <DescriptionItem label={t('masterSku.unit')}>{master.unit}</DescriptionItem>
           <DescriptionItem label={t('masterSku.primaryBarcode')}>
             {master.primaryBarcode ? <BizCode>{master.primaryBarcode}</BizCode> : <Empty />}
+          </DescriptionItem>
+          <DescriptionItem label={t('ops.money.declaredUnit')}>
+            {declaredValue && declaredValue.amount > 0 ? <Money value={declaredValue} /> : <Empty />}
           </DescriptionItem>
           <DescriptionItem label={t('masterSku.upstreamSkuId')} className="col-span-full xl:col-span-2">
             <BizCode>{master.upstreamSkuId}</BizCode>

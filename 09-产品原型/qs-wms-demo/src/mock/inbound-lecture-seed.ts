@@ -33,6 +33,7 @@ interface LectureProduct {
   batchEnabled?: boolean
   expiryEnabled?: boolean
   shelfLifeDays?: number
+  inboundDays?: number
   nearExpiryDays?: number
   grossWeightKg: number
   lengthCm: number
@@ -52,6 +53,7 @@ const PRODUCTS: LectureProduct[] = [
     batchEnabled: true,
     expiryEnabled: true,
     shelfLifeDays: 365,
+    inboundDays: 180,
     nearExpiryDays: 90,
     grossWeightKg: 7.9,
     lengthCm: 33,
@@ -69,6 +71,7 @@ const PRODUCTS: LectureProduct[] = [
     batchEnabled: true,
     expiryEnabled: true,
     shelfLifeDays: 540,
+    inboundDays: 180,
     nearExpiryDays: 90,
     grossWeightKg: 8.6,
     lengthCm: 40,
@@ -154,7 +157,8 @@ const PRODUCTS: LectureProduct[] = [
     batchEnabled: true,
     expiryEnabled: true,
     shelfLifeDays: 540,
-    nearExpiryDays: 90,
+    inboundDays: 40,
+    nearExpiryDays: 40,
     grossWeightKg: 0.95,
     lengthCm: 23,
     widthCm: 15,
@@ -182,7 +186,9 @@ export function createLectureSkuMasters(): SkuMaster[] {
     batchEnabled: p.batchEnabled ?? false,
     expiryEnabled: p.expiryEnabled ?? false,
     shelfLifeDays: p.shelfLifeDays,
+    inboundDays: p.inboundDays,
     nearExpiryDays: p.nearExpiryDays,
+    expiredDays: p.expiryEnabled ? 0 : undefined,
     grossWeightKg: p.grossWeightKg,
     lengthCm: p.lengthCm,
     widthCm: p.widthCm,

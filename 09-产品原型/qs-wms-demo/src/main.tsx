@@ -1,10 +1,11 @@
+import './lib/start-demo-clock'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router'
 import { ConfirmProvider } from '@/components/biz/confirm-provider'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import './i18n'
+import { applyLanguage } from './i18n'
 import './index.css'
 import { router } from './app/router'
 import { useDb } from './mock/db'
@@ -26,6 +27,9 @@ window.addEventListener('vite:preloadError', (event) => {
   sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
   window.location.reload()
 })
+
+// 先装好当前语言再渲染，避免闪一下 key 或别的语言
+await applyLanguage()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

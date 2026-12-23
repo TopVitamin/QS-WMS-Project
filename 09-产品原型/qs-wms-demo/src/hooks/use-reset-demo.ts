@@ -9,6 +9,7 @@ import { usePdaPutawaySession } from '@/stores/pda-putaway-session'
 import { useReceiveSession } from '@/stores/pda-receive-session'
 import { usePdaStocktakeSession } from '@/stores/pda-stocktake-session'
 import { useReturnReceiveSession } from '@/stores/return-receive-session'
+import { useSecondarySortSession } from '@/stores/secondary-sort-session'
 import { useWebReceiveSession } from '@/stores/web-receive-session'
 import { useWebVerifySession } from '@/stores/web-verify-session'
 
@@ -37,6 +38,7 @@ export function useResetDemo() {
     usePdaStocktakeSession.getState().reset()
     useReceiveSession.getState().reset()
     useWebVerifySession.getState().reset()
+    useSecondarySortSession.getState().reset()
     useWebReceiveSession.getState().reset()
     useReturnReceiveSession.getState().reset()
     toast.success(t('common.resetDemoDone'))

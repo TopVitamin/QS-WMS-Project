@@ -1,14 +1,14 @@
-import { createElement } from 'react'
-import { createHashRouter, Navigate } from 'react-router'
+import { createElement, Suspense } from 'react'
+import { createHashRouter, Navigate, Outlet } from 'react-router'
+import { PageLoading } from '@/components/biz/page-loading'
 import { RouteError } from '@/components/biz/route-error'
 import { allMenuLeaves } from '@/config/menu'
-import { PdaLayout } from '@/layouts/pda-layout'
-import { WmsLayout } from '@/layouts/wms-layout'
 import { lazyPage } from '@/lib/lazy-page'
-import { ComingSoonPage } from '@/pages/coming-soon-page'
-import { PdaComingSoonPage } from '@/pages/pda/pda-coming-soon-page'
 import { wmsPageRegistry } from '@/pages/wms/registry'
 
+// 后台和 PDA 外壳也分开：现场设备不必下载后台的顶栏、命令面板
+const WmsLayout = lazyPage(() => import('@/layouts/wms-layout'), 'WmsLayout')
+const PdaLayout = lazyPage(() => import('@/layouts/pda-layout'), 'PdaLayout')
 // 页面一律按路由分包：首屏只加载当前页，切换菜单时再取对应 chunk
 const OutboundOrderDetailPage = lazyPage(
   () => import('@/pages/wms/outbound/order-detail-page'),
@@ -42,7 +42,6 @@ const LocationEditPage = lazyPage(() => import('@/pages/wms/master/location-edit
 const ContainerDetailPage = lazyPage(() => import('@/pages/wms/master/container-detail-page'), 'ContainerDetailPage')
 const ContainerCreatePage = lazyPage(() => import('@/pages/wms/master/container-create-page'), 'ContainerCreatePage')
 const ContainerEditPage = lazyPage(() => import('@/pages/wms/master/container-edit-page'), 'ContainerEditPage')
-const CarrierListPage = lazyPage(() => import('@/pages/wms/master/carrier-list-page'), 'CarrierListPage')
 const CarrierDetailPage = lazyPage(() => import('@/pages/wms/master/carrier-detail-page'), 'CarrierDetailPage')
 const ChannelDetailPage = lazyPage(() => import('@/pages/wms/master/channel-detail-page'), 'ChannelDetailPage')
 const CustomerDetailPage = lazyPage(() => import('@/pages/wms/master/customer-detail-page'), 'CustomerDetailPage')
@@ -51,6 +50,10 @@ const SkuEditPage = lazyPage(() => import('@/pages/wms/master/sku-edit-page'), '
 const InboundOrderDetailPage = lazyPage(
   () => import('@/pages/wms/inbound/inbound-order-detail-page'),
   'InboundOrderDetailPage',
+)
+const InboundReceiptDetailPage = lazyPage(
+  () => import('@/pages/wms/inbound/inbound-receipt-detail-page'),
+  'InboundReceiptDetailPage',
 )
 const PutawayDetailPage = lazyPage(() => import('@/pages/wms/inbound/putaway-detail-page'), 'PutawayDetailPage')
 const PutawayEntryPage = lazyPage(() => import('@/pages/wms/inbound/putaway-entry-page'), 'PutawayEntryPage')
@@ -81,9 +84,25 @@ const PutawayRuleDetailPage = lazyPage(
   () => import('@/pages/wms/rules/putaway-rule-detail-page'),
   'PutawayRuleDetailPage',
 )
+const AllocationRulePage = lazyPage(() => import('@/pages/wms/rules/allocation-rule-page'), 'AllocationRulePage')
+const AllocationRuleCreatePage = lazyPage(
+  () => import('@/pages/wms/rules/allocation-rule-form-page'),
+  'AllocationRuleCreatePage',
+)
+const AllocationRuleEditPage = lazyPage(
+  () => import('@/pages/wms/rules/allocation-rule-form-page'),
+  'AllocationRuleEditPage',
+)
+const WaveRuleCreatePage = lazyPage(() => import('@/pages/wms/rules/wave-rule-form-page'), 'WaveRuleCreatePage')
+const WaveRuleEditPage = lazyPage(() => import('@/pages/wms/rules/wave-rule-form-page'), 'WaveRuleEditPage')
 
 export const router = createHashRouter([
   {
+    element: (
+      <Suspense fallback={<PageLoading />}>
+        <Outlet />
+      </Suspense>
+    ),
     errorElement: <RouteError />,
     children: [
       { path: '/', element: <Navigate to="/wms/dashboard" replace /> },
@@ -116,7 +135,6 @@ export const router = createHashRouter([
           { path: 'master/containers/:containerNo/edit', element: <ContainerEditPage /> },
           { path: 'master/containers/:containerNo', element: <ContainerDetailPage /> },
           { path: 'master/locations/:code', element: <LocationDetailPage /> },
-          { path: 'master/carriers', element: <CarrierListPage /> },
           { path: 'master/carriers/:code', element: <CarrierDetailPage /> },
           { path: 'master/channels/:code', element: <ChannelDetailPage /> },
           { path: 'master/customers/:code', element: <CustomerDetailPage /> },
@@ -125,17 +143,21 @@ export const router = createHashRouter([
           { path: 'inbound/putaway/:putawayNo/entry', element: <PutawayEntryPage /> },
           { path: 'inbound/putaway/:putawayNo', element: <PutawayDetailPage /> },
           { path: 'inbound/orders/:inboundNo/receive', element: <InboundOrderReceivePage /> },
+          { path: 'inbound/orders/:inboundNo/receipts/:receiptNo', element: <InboundReceiptDetailPage /> },
           { path: 'inbound/orders/:inboundNo', element: <InboundOrderDetailPage /> },
           { path: 'rules/putaway/new', element: <PutawayRuleCreatePage /> },
           { path: 'rules/putaway/:code/edit', element: <PutawayRuleEditPage /> },
           { path: 'rules/putaway/:code', element: <PutawayRuleDetailPage /> },
-          ...allMenuLeaves.map((leaf) => {
-            const Page = wmsPageRegistry[leaf.path]
-            return {
-              path: leaf.path.replace('/wms/', ''),
-              element: Page ? createElement(Page) : <ComingSoonPage />,
-            }
-          }),
+          { path: 'rules/turnover/new', element: <AllocationRuleCreatePage /> },
+          { path: 'rules/turnover/:code/edit', element: <AllocationRuleEditPage /> },
+          { path: 'rules/turnover', element: <AllocationRulePage /> },
+          { path: 'rules/wave/new', element: <WaveRuleCreatePage /> },
+          { path: 'rules/wave/:code/edit', element: <WaveRuleEditPage /> },
+          ...allMenuLeaves.map((leaf) => ({
+            path: leaf.path.replace('/wms/', ''),
+            element: createElement(wmsPageRegistry[leaf.path]),
+          })),
+          { path: '*', element: <Navigate to="/wms/dashboard" replace /> },
         ],
       },
       {
@@ -154,7 +176,6 @@ export const router = createHashRouter([
           { path: 'move', element: <PdaMovePage /> },
           { path: 'stocktake', element: <PdaStocktakePage /> },
           { path: 'stocktake/start', element: <PdaStocktakeStartPage /> },
-          { path: 'soon/:fn', element: <PdaComingSoonPage /> },
           { path: '*', element: <Navigate to="/pda" replace /> },
         ],
       },

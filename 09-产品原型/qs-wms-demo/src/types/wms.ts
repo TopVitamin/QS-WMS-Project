@@ -1,12 +1,15 @@
 export type CurrencyCode = 'USD' | 'EUR' | 'GBP' | 'JPY' | 'CNY' | 'HKD'
 export type UsageStatus = 'ENABLED' | 'DISABLED'
+/** 仓库类型：国内仓、海外仓；决定列表默认先显示哪些字段 */
+export type WarehouseKind = 'DOMESTIC' | 'OVERSEAS'
 /** 一期仓库默认收货方式（与入库单到货方式同枚举） */
 export type WarehouseReceiptMethod = import('./inbound').InboundArrivalMethod
 
-/** 基础资料-仓库（与作业用 Warehouse 并存；一期四仓预置） */
+/** 基础资料-仓库（与作业用 Warehouse 并存；一期五仓预置） */
 export interface WarehouseMaster {
   code: string
   name: string
+  kind: WarehouseKind
   timezone: string
   currency: CurrencyCode
   status: UsageStatus
@@ -42,6 +45,7 @@ export interface Money {
 
 export interface Warehouse {
   code: string
+  kind: WarehouseKind
   nameKey: string
   countryCode: string
   timezone: string
@@ -288,7 +292,9 @@ export interface InventoryRecord {
   lockedQty: number
   /** 旧演示兼容字段；不参与SKU订单预占计算。 */
   reservedQty?: number
-  /** 批次号 */
+  /** WMS批次号：收货确认时按收货明细行生成，内部追溯用 */
+  wmsBatchNo?: string
+  /** 产品批号：外部采集的商品批次 */
   batchNo?: string
   /** 生产日期；效期商品批次属性。 */
   productionDate?: string
@@ -328,6 +334,9 @@ export interface InventoryLog {
   /** 业务发生时间 */
   createdAt: string
   inventoryId?: string
+  /** WMS批次号：收货确认时按收货明细行生成 */
+  wmsBatchNo?: string
+  /** 产品批号：外部采集的商品批次 */
   batchNo?: string
   expiryDate?: string
   qualityType?: QualityType
@@ -411,6 +420,8 @@ export interface ContainerMaster {
   /** 整箱落位时记录；拆散后为空 */
   currentLocationCode?: string
   parentContainerNo?: string
+  /** 供应商外箱上原有的箱号，与仓内容器号对照 */
+  supplierCartonNo?: string
   remark?: string
   lastScannedAt?: string
   lastScannedBy?: string

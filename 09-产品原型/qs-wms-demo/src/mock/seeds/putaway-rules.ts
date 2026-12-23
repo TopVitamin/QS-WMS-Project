@@ -239,6 +239,45 @@ export function createPutawayRules(): PutawayRule[] {
       ],
       ...base,
     },
+    {
+      code: 'PR-SZ-DEFAULT',
+      name: '深圳仓默认上架规则',
+      warehouseCode: 'CN-SZ-01',
+      customerIds: [],
+      status: 'ENABLED',
+      description: '深圳仓：电池品进专区，整托进整托存储区，散件同品集中，不良品进隔离区。',
+      lines: [
+        line('R00', 5, {
+          filterQuality: 'GOOD',
+          method: 'RECOMMEND_ZONE_EMPTY',
+          targetZoneCode: 'Z-SZ-BATTERY',
+          remark: '电池品专用区',
+        }),
+        line('R01', 10, {
+          filterQuality: 'GOOD',
+          filterContainerType: 'PALLET',
+          method: 'RECOMMEND_ZONE_EMPTY',
+          targetZoneCode: 'Z-SZ-PALLET',
+          remark: '整托入整托存储区',
+        }),
+        line('R02', 20, {
+          filterQuality: 'GOOD',
+          method: 'SAME_SKU_CONCENTRATE_OCCUPIED',
+          remark: '散件、散箱同品集中',
+        }),
+        line('R03', 30, {
+          filterQuality: 'DEFECTIVE',
+          method: 'FIXED_LOCATION',
+          fixedLocationCode: 'DEFECT-01',
+          remark: '不良品入不良品库位',
+        }),
+        line('R99', 999, {
+          method: 'RECOMMEND_ZONE_EMPTY',
+          remark: '兜底空库位',
+        }),
+      ],
+      ...base,
+    },
   ]
 }
 

@@ -6,6 +6,8 @@ import { toast } from 'sonner'
 import { useShallow } from 'zustand/react/shallow'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
+import { ListCell, StagedFor } from '@/components/biz/doc-cells'
+import { ProductCell } from '@/components/biz/product-cell'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailOverview, DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
@@ -21,6 +23,7 @@ import {
   returnReceiptProgress,
   sumReturnLines,
 } from '@/lib/return-derive'
+import { useStagingInsight } from '@/hooks/use-doc-insight'
 import { useDb, useLookups } from '@/mock/db'
 import { useSettings } from '@/stores/settings'
 import type { PutawayOrder } from '@/types/inbound'
@@ -87,7 +90,10 @@ export function ReturnDetailPage() {
         warehouseName={warehouseMasters.find((w) => w.code === order.warehouseCode)?.name}
         customerCode={customerCode}
         customerName={customerName}
-        skuName={(code) => sku(code, order.customerId)?.name}
+        skuInfo={(code) => {
+          const master = sku(code, order.customerId)
+          return { name: master?.name, barcode: master?.barcode }
+        }}
         navigate={navigate}
         t={t}
       />
@@ -121,7 +127,7 @@ function ReturnDetail({
   warehouseName,
   customerCode,
   customerName,
-  skuName,
+  skuInfo,
   navigate,
   t,
 }: {
@@ -137,7 +143,7 @@ function ReturnDetail({
   warehouseName?: string
   customerCode: (id: string) => string
   customerName: (id: string) => string
-  skuName: (code: string) => string | undefined
+  skuInfo: (code: string) => { name?: string; barcode?: string }
   navigate: ReturnType<typeof useNavigate>
   t: (key: string, opts?: Record<string, unknown>) => string
 }) {
@@ -158,11 +164,12 @@ function ReturnDetail({
             }),
           ]
         : []),
-      col.accessor('skuCode', { header: t('common.sku'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
       col.accessor('skuCode', {
-        id: 'skuName',
-        header: t('masterSku.name'),
-        cell: ({ getValue }) => skuName(getValue()) ?? getValue(),
+        header: t('common.sku'),
+        cell: ({ getValue }) => {
+          const master = skuInfo(getValue())
+          return <ProductCell code={getValue()} barcode={master.barcode} name={master.name} />
+        },
       }),
       col.accessor('plannedQty', {
         header: t('return.columns.plannedQty'),
@@ -179,13 +186,23 @@ function ReturnDetail({
         meta: { align: 'right' },
         cell: ({ getValue }) => <Num value={getValue()} />,
       }),
+      col.accessor('goodQty', {
+        header: t('inbound.lineReceivedGoodQty'),
+        meta: { align: 'right' },
+        cell: ({ getValue }) => <Num value={getValue()} />,
+      }),
+      col.accessor('defectQty', {
+        header: t('inbound.lineReceivedDefectQty'),
+        meta: { align: 'right' },
+        cell: ({ getValue }) => <Num value={getValue()} />,
+      }),
       col.accessor('putawayQty', {
         header: t('return.columns.putawayQty'),
         meta: { align: 'right' },
         cell: ({ getValue }) => <Num value={getValue()} />,
       }),
     ])
-  }, [order.sourceType, skuName, t])
+  }, [order.sourceType, skuInfo, t])
 
   const receiptColumns = useMemo(() => {
     const col = createDataColumns<ReturnReceiptRecord>()
@@ -223,6 +240,10 @@ function ReturnDetail({
         header: t('inventory.quality'),
         cell: ({ row }) => <TagLabel>{t(`enum.quality.${row.original.qualityType}`)}</TagLabel>,
       }),
+      col.accessor('containerNo', {
+        header: t('inbound.workContainerNo'),
+        cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : t('putaway.noContainer')),
+      }),
       col.accessor((p) => p.planLines.reduce((n, l) => n + l.planQty, 0), {
         id: 'qty',
         header: t('putaway.planQty'),
@@ -256,7 +277,10 @@ function ReturnDetail({
       }),
       col.accessor('skuCode', {
         header: t('common.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={skuName(getValue())} />,
+        cell: ({ getValue }) => {
+          const master = skuInfo(getValue())
+          return <ProductCell code={getValue()} barcode={master.barcode} name={master.name} />
+        },
       }),
       col.accessor('qty', {
         header: t('return.columns.rejectedQty'),
@@ -280,8 +304,9 @@ function ReturnDetail({
         cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
       }),
     ])
-  }, [skuName, t])
+  }, [skuInfo, t])
 
+  const staging = useStagingInsight('RETURN')(order.returnNo)
   const totalPlanned = sumReturnLines(order, (l) => l.plannedQty)
   const totalReceived = sumReturnLines(order, (l) => l.receivedQty)
   const totalRejected = sumReturnLines(order, (l) => l.rejectedQty)
@@ -374,6 +399,7 @@ function ReturnDetail({
             <DescriptionItem label={t('common.customer')}>
               <CodeName code={customerCode(order.customerId)} name={customerName(order.customerId)} />
             </DescriptionItem>
+            <DescriptionItem label={t('insight.returnBuyer')}>{order.buyerName || <Empty />}</DescriptionItem>
             <DescriptionItem label={t('common.warehouse')}>
               <CodeName code={order.warehouseCode} name={warehouseName} />
             </DescriptionItem>
@@ -383,7 +409,7 @@ function ReturnDetail({
             <DescriptionItem label={t('return.originalOutboundNo')}>
               {order.originalOutboundNo ? <BizCode>{order.originalOutboundNo}</BizCode> : <Empty />}
             </DescriptionItem>
-            <DescriptionItem label={t('return.forecast.originalSalesNo')}>
+            <DescriptionItem label={t('alignment.originalSalesNo')}>
               {order.originalSalesNo ? <BizCode>{order.originalSalesNo}</BizCode> : <Empty />}
             </DescriptionItem>
             <DescriptionItem label={t('return.forecast.platformReturnNo')}>
@@ -392,7 +418,7 @@ function ReturnDetail({
             <DescriptionItem label={t('return.trackingNo')}>
               {order.trackingNo ? <BizCode>{order.trackingNo}</BizCode> : <Empty />}
             </DescriptionItem>
-            <DescriptionItem label={t('return.forecast.originalTrackingNo')}>
+            <DescriptionItem label={t('alignment.originalTrackingNo')}>
               {order.originalTrackingNo ? <BizCode>{order.originalTrackingNo}</BizCode> : <Empty />}
             </DescriptionItem>
             <DescriptionItem label={t('return.detail.receiptClosedBy')}>
@@ -428,6 +454,32 @@ function ReturnDetail({
           </Descriptions>
         </Section>
       </DetailOverview>
+
+      {staging.stagingCodes.length > 0 && (
+        <Section title={t('insight.sectionInboundStaging')}>
+          <Descriptions columns={4}>
+            <DescriptionItem label={t('insight.returnStaging')}>
+              <ListCell values={staging.stagingCodes} />
+            </DescriptionItem>
+            <DescriptionItem label={t('insight.stagingQty')}>
+              {staging.stagingQty ? <Num value={staging.stagingQty} /> : t('insight.noStaging')}
+            </DescriptionItem>
+            <DescriptionItem label={t('insight.stagedFor')}>
+              <StagedFor since={staging.oldestSince} />
+            </DescriptionItem>
+            <DescriptionItem label={t('insight.goodDefect')}>
+              <Num value={sumReturnLines(order, (l) => l.goodQty)} /> /{' '}
+              <Num value={sumReturnLines(order, (l) => l.defectQty)} />
+            </DescriptionItem>
+            <DescriptionItem label={t('insight.usedContainers')} multiline>
+              {staging.usedContainers.length ? <BizCode>{staging.usedContainers.join('、')}</BizCode> : <Empty />}
+            </DescriptionItem>
+            <DescriptionItem label={t('insight.pendingContainers')} multiline>
+              {staging.pendingContainers.length ? <BizCode>{staging.pendingContainers.join('、')}</BizCode> : <Empty />}
+            </DescriptionItem>
+          </Descriptions>
+        </Section>
+      )}
 
       <DetailTabs
         param="tab"

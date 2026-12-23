@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DetailSheet } from '@/components/biz/detail-sheet'
-import { BizCode, CodeName, Empty, Num } from '@/components/biz/display'
+import { BizCode, Empty, Num } from '@/components/biz/display'
+import { ProductCell } from '@/components/biz/product-cell'
 import { FormField, FormGrid } from '@/components/biz/form-field'
 import { OptionSelect } from '@/components/biz/option-select'
 import { DetailTitle, Section } from '@/components/biz/page-container'
@@ -174,7 +175,11 @@ export function StocktakeEntrySheet({ count, onClose }: { count: InventoryCount;
                     </span>
                   </TableCell>
                   <TableCell>
-                    <CodeName code={l.skuCode} name={sku(l.skuCode)?.name} className="max-w-40" />
+                    <ProductCell
+                      code={l.skuCode}
+                      barcode={sku(l.skuCode, l.customerId)?.barcode}
+                      name={sku(l.skuCode, l.customerId)?.name}
+                    />
                   </TableCell>
                   <TableCell>{l.batchNo || <Empty />}</TableCell>
                   <TableCell>
@@ -297,10 +302,7 @@ export function StocktakeEntrySheet({ count, onClose }: { count: InventoryCount;
             </FormField>
           )}
           {addMaster?.expiryEnabled && (
-            <FormField
-              label={t('inventory.productionDate')}
-              hint={t('inventory.expiryDateCalculationHint')}
-            >
+            <FormField label={t('inventory.productionDate')} hint={t('inventory.expiryDateCalculationHint')}>
               <Input
                 type="date"
                 value={add.productionDate}

@@ -26,6 +26,7 @@ export function ScanField({
   placeholder,
   flash,
   autoFocus = true,
+  fallback = true,
   inputRef,
   className,
 }: {
@@ -36,6 +37,8 @@ export function ScanField({
   placeholder: string
   flash?: ScanFlash
   autoFocus?: boolean
+  /** 失焦兜底只应由当前步骤的扫码框启用；同一页面多个扫码框时避免同一枪写进多个框 */
+  fallback?: boolean
   inputRef?: React.RefObject<HTMLInputElement | null>
   className?: string
 }) {
@@ -63,6 +66,7 @@ export function ScanField({
     latest.current = { value, onChange, onEnter, disabled }
   })
   useEffect(() => {
+    if (!fallback) return
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       const editable =
@@ -85,7 +89,7 @@ export function ScanField({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [ref])
+  }, [ref, fallback])
 
   return (
     <div

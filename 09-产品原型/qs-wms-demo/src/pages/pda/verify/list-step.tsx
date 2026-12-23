@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { DocNoTail } from '@/components/biz/display'
-import { StatusBadge, TagLabel } from '@/components/biz/status-badge'
+import { DueTag } from '@/components/biz/due-tag'
+import { TagLabel } from '@/components/biz/status-badge'
 import { PdaListItem, PdaSection } from '@/components/pda/pda-card'
 import { PdaHeader } from '@/components/pda/pda-header'
 import { ScanInput, type ScanMessage } from '@/components/pda/scan-input'
-import { outboundStatusMeta, outboundTypeMeta } from '@/config/status'
+import { outboundTypeMeta } from '@/config/status'
 import { sum } from '@/lib/outbound-derive'
 import { toVerifyQty } from '@/lib/outbound-verify'
 import type { VerifyFlow } from './use-verify-flow'
@@ -48,7 +49,7 @@ export function VerifyListStep({ flow }: { flow: VerifyFlow }) {
               <div className="flex items-center gap-2">
                 <DocNoTail value={o.no} tail={4} className="text-base whitespace-nowrap" />
                 <span className="ml-auto">
-                  <StatusBadge meta={outboundStatusMeta[o.status]} />
+                  <DueTag order={o} />
                 </span>
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">

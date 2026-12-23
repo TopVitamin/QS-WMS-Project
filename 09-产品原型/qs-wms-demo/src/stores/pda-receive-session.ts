@@ -1,3 +1,4 @@
+import { nowIso } from '@/lib/clock'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { InboundReceiveDraft } from '@/lib/inbound-receive'
@@ -43,7 +44,7 @@ export function boxKeyOf(containerNo: string | undefined, bulkPiece: boolean): s
   return bulkPiece || !containerNo ? BULK_BOX_KEY : containerNo.trim().toUpperCase()
 }
 
-const now = () => new Date().toISOString()
+const now = () => nowIso()
 
 /**
  * PDA 收货作业暂存（主 PRD R17）：未提交的容器与明细保存在本机，刷新、退出后可恢复。

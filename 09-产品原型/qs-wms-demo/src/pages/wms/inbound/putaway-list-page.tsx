@@ -5,7 +5,8 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DateRangePickerField } from '@/components/biz/date-range-picker-field'
-import { BizCode, CodeName, DateTime, DocNo, Num } from '@/components/biz/display'
+import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
+import { GoodsCell, ListCell, StagedFor } from '@/components/biz/doc-cells'
 import { FilterBar, FilterItem } from '@/components/biz/filter-bar'
 import { OptionSelect } from '@/components/biz/option-select'
 import { PageContainer, Panel } from '@/components/biz/page-container'
@@ -15,18 +16,26 @@ import { StatusTabs } from '@/components/biz/status-tabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { putawayOrderStatusMeta, qualityMeta } from '@/config/status'
+import { containerIdOf } from '@/lib/container-id'
+import { putawayZones } from '@/lib/doc-insight'
 import { planQty, skuKindCount, submittedQty } from '@/lib/putaway'
 import { emptyPutawayListFilters, matchPutawayListFilters, PUTAWAY_SOURCE_TYPES } from '@/lib/putaway-list-match'
 import { codeNameText } from '@/lib/typography'
+import { useIsDomestic } from '@/hooks/use-doc-insight'
 import { useUrlListState } from '@/hooks/use-url-list-state'
 import { useDb, useLookups } from '@/mock/db'
 import { useSettings } from '@/stores/settings'
+import { isPutawayOrderOpen } from '@/lib/putaway'
 import type { PutawayOrder, PutawayOrderStatus } from '@/types/inbound'
 import type { QualityType } from '@/types/wms'
 
-type StatusTab = 'ALL' | PutawayOrderStatus
-const statusTabs: StatusTab[] = ['ALL', 'PENDING', 'PUTAWAYING', 'COMPLETED']
+type StatusTab = 'ALL' | 'OPEN' | PutawayOrderStatus
+/** OPEN：没上完的，与工作台「上架」同一口径 */
+const statusTabs: StatusTab[] = ['ALL', 'OPEN', 'PENDING', 'PUTAWAYING', 'COMPLETED']
 const qualityTypes: QualityType[] = ['GOOD', 'DEFECTIVE']
+
+const inStatusTab = (p: PutawayOrder, tab: StatusTab) =>
+  tab === 'ALL' || (tab === 'OPEN' ? isPutawayOrderOpen(p) : p.status === tab)
 
 /** 上架单列表：管理端查询入口（上架单主PRD 第四节）；保存与提交只在 PDA */
 export function PutawayListPage() {
@@ -35,7 +44,11 @@ export function PutawayListPage() {
   const warehouseCode = useSettings((s) => s.warehouseCode)
   const putawayOrders = useDb((s) => s.putawayOrders)
   const customers = useDb((s) => s.customers)
-  const { customerCode, customerName } = useLookups()
+  const containers = useDb((s) => s.containers)
+  const inbounds = useDb((s) => s.inbounds)
+  const locations = useDb((s) => s.locations)
+  const { customerCode, customerName, sku } = useLookups()
+  const domestic = useIsDomestic()
   const list = useUrlListState(emptyPutawayListFilters, statusTabs, {
     containerNo: 'container',
     customerId: 'customer',
@@ -49,15 +62,27 @@ export function PutawayListPage() {
   )
 
   const rows = useMemo(() => {
-    const base = tab === 'ALL' ? filtered : filtered.filter((p) => p.status === tab)
-    return [...base].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    const base = filtered.filter((p) => inStatusTab(p, tab))
+    return [...base].sort((a, b) =>
+      tab === 'OPEN' ? a.createdAt.localeCompare(b.createdAt) : b.createdAt.localeCompare(a.createdAt),
+    )
   }, [filtered, tab])
 
   const tabItems = statusTabs.map((s) => ({
     value: s,
-    label: s === 'ALL' ? t('common.all') : t(putawayOrderStatusMeta[s].labelKey),
-    count: s === 'ALL' ? filtered.length : filtered.filter((p) => p.status === s).length,
+    label:
+      s === 'ALL' ? t('common.all') : s === 'OPEN' ? t('ops.board.openPutaway') : t(putawayOrderStatusMeta[s].labelKey),
+    count: filtered.filter((p) => inStatusTab(p, s)).length,
   }))
+
+  const containerOf = useMemo(() => {
+    const map = new Map(containers.map((c) => [containerIdOf(c.warehouseCode, c.containerNo), c]))
+    return (p: PutawayOrder) => (p.containerNo ? map.get(containerIdOf(p.warehouseCode, p.containerNo)) : undefined)
+  }, [containers])
+  const supplyOf = useMemo(() => {
+    const map = new Map(inbounds.map((o) => [o.inboundNo, o.supply]))
+    return (p: PutawayOrder) => map.get(p.sourceNo)
+  }, [inbounds])
 
   const columns = useMemo(() => {
     const col = createDataColumns<PutawayOrder>()
@@ -112,6 +137,66 @@ export function PutawayListPage() {
         cell: ({ getValue }) => (
           <CodeName code={customerCode(getValue())} name={customerName(getValue())} className="max-w-52" />
         ),
+      }),
+      col.display({
+        id: 'goods',
+        header: t('insight.goods'),
+        cell: ({ row }) => (
+          <GoodsCell
+            lines={row.original.planLines.map((l) => ({ skuCode: l.skuCode, qty: l.planQty }))}
+            nameOf={(code) => sku(code, row.original.customerId)?.name}
+          />
+        ),
+      }),
+      col.accessor((p) => containerOf(p)?.containerType ?? '', {
+        id: 'containerType',
+        header: t('insight.containerType'),
+        cell: ({ getValue }) => (getValue() ? t(`enum.containerType.${getValue()}`) : <Empty />),
+      }),
+      col.accessor((p) => containerOf(p)?.parentContainerNo ?? '', {
+        id: 'parentContainer',
+        header: t('insight.parentContainer'),
+        cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
+      }),
+      col.accessor('stagingLocationCode', {
+        header: t('insight.moveFrom'),
+        cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
+      }),
+      col.display({
+        id: 'targetZone',
+        header: t('insight.targetZone'),
+        cell: ({ row }) => <ListCell values={putawayZones(row.original, locations)} />,
+      }),
+      col.display({
+        id: 'targetLocation',
+        header: t('insight.targetLocation'),
+        cell: ({ row }) => (
+          <ListCell
+            values={[
+              ...new Set(row.original.planLines.map((l) => l.suggestedLocationCode).filter((v): v is string => !!v)),
+            ]}
+          />
+        ),
+      }),
+      col.accessor((p) => (isPutawayOrderOpen(p) ? p.createdAt : ''), {
+        id: 'waited',
+        header: t('insight.waited'),
+        enableSorting: true,
+        cell: ({ getValue }) => <StagedFor since={getValue() || undefined} />,
+      }),
+      col.display({
+        id: 'batchNos',
+        header: t('inventory.batchNo'),
+        cell: ({ row }) => (
+          <ListCell
+            values={[...new Set(row.original.planLines.map((l) => l.batchNo).filter((v): v is string => !!v))]}
+          />
+        ),
+      }),
+      col.accessor((p) => supplyOf(p)?.supplierName ?? '', {
+        id: 'supplier',
+        header: t('insight.supplier'),
+        cell: ({ getValue }) => getValue() || <Empty />,
       }),
       col.accessor((p) => skuKindCount(p), {
         id: 'skuCount',
@@ -178,7 +263,7 @@ export function PutawayListPage() {
         ),
       }),
     ])
-  }, [customerCode, customerName, navigate, list.listSearch, t])
+  }, [customerCode, customerName, navigate, list.listSearch, t, sku, containerOf, supplyOf, locations])
 
   return (
     <PageContainer
@@ -278,7 +363,15 @@ export function PutawayListPage() {
           columns={columns}
           getRowId={(p) => p.putawayNo}
           selectable={false}
-          initialColumnVisibility={{ sourceType: false }}
+          columnsKey={domestic ? 'putaway-domestic' : 'putaway-overseas'}
+          initialColumnVisibility={{
+            sourceType: false,
+            skuCount: false,
+            parentContainer: false,
+            targetLocation: false,
+            batchNos: domestic,
+            supplier: domestic,
+          }}
         />
       </Panel>
     </PageContainer>

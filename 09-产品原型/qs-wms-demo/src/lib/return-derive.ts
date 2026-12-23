@@ -1,3 +1,4 @@
+import { nowIso } from '@/lib/clock'
 import type { PutawayOrder } from '@/types/inbound'
 import type { ReturnOrder, ReturnOrderLine, ReturnOrderStatus } from '@/types/return'
 
@@ -102,6 +103,6 @@ export function syncReturnPutawayFromOrders(
       legacyRemaining.set(line.skuCode, Math.max(0, (legacyRemaining.get(line.skuCode) ?? 0) - legacy))
       return { ...line, putawayQty: Math.min(line.receivedQty, direct + legacy) }
     }),
-    updatedAt: new Date().toISOString(),
+    updatedAt: nowIso(),
   })
 }

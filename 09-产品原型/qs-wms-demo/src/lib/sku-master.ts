@@ -99,17 +99,29 @@ export function hasOpenSkuWork(
   )
 }
 
-export function cannotDisableTrace(
-  prev: SkuMaster,
-  patch: Partial<SkuMaster>,
+/** SN、批次、效期开关能否切换（商品资料主PRD R09）：任一仓库有实际库存，或入库已开始作业，开和关都不行 */
+export function traceSwitchLocked(
   customerId: string,
+  skuCode: string,
   inventory: InventoryRecord[],
+  inbounds: InboundOrder[],
 ): boolean {
-  if (!hasSkuStock(inventory, customerId, prev.code)) return false
-  if (prev.snEnabled && patch.snEnabled === false) return true
-  if (prev.batchEnabled && patch.batchEnabled === false) return true
-  if (prev.expiryEnabled && patch.expiryEnabled === false) return true
-  return false
+  return (
+    hasSkuStock(inventory, customerId, skuCode) ||
+    inbounds.some(
+      (o) =>
+        o.customerId === customerId &&
+        (o.status === 'RECEIVING' || o.status === 'PUTAWAYING') &&
+        o.items.some((i) => i.skuCode === skuCode),
+    )
+  )
+}
+
+/** 三个开关里有没有被改动的 */
+export function traceSwitchChanged(prev: SkuMaster, patch: Partial<SkuMaster>): boolean {
+  return (['snEnabled', 'batchEnabled', 'expiryEnabled'] as const).some(
+    (key) => patch[key] !== undefined && patch[key] !== prev[key],
+  )
 }
 
 export function matchUpdatedRange(updatedAt: string, from: string, to: string): boolean {

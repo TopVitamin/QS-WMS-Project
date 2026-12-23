@@ -406,9 +406,12 @@ function checkCandidate(
   const master = ctx.skuMasters?.find(
     (candidate) => candidate.customerId === input.customerId && candidate.code === input.skuCode,
   )
-  const isBattery = master?.isBattery === true
-  if (isBattery && !view.batteryAllowed) return 'batteryZoneRequired'
-  if (!isBattery && view.batteryAllowed) return 'batteryZoneReserved'
+  // 不良品只进不良隔离区，不受电池专区限制（与 location-policy 一致）
+  if (input.qualityType !== 'DEFECTIVE') {
+    const isBattery = master?.isBattery === true
+    if (isBattery && !view.batteryAllowed) return 'batteryZoneRequired'
+    if (!isBattery && view.batteryAllowed) return 'batteryZoneReserved'
+  }
   if (view.allowMixedQuality !== true && rows.some((row) => row.qualityType !== input.qualityType)) {
     return 'mixedQuality'
   }

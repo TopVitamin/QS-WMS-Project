@@ -1,3 +1,4 @@
+import { nowIso } from '@/lib/clock'
 import { negativeInventoryIssue } from '@/lib/inventory-constraints'
 import { applyExpiredConversions } from '@/lib/expiry-conversion'
 import { serialsInWarehouse, updateSerialStocks } from '@/lib/serial-stock'
@@ -22,7 +23,13 @@ import type { SeedData } from './seed'
 
 type Patch = Pick<
   SeedData,
-  'inventory' | 'inventoryLogs' | 'inventoryCounts' | 'stockMoves' | 'skuAllocationControls' | 'serialStocks' | 'containers'
+  | 'inventory'
+  | 'inventoryLogs'
+  | 'inventoryCounts'
+  | 'stockMoves'
+  | 'skuAllocationControls'
+  | 'serialStocks'
+  | 'containers'
 >
 type Params = Record<string, string | number>
 type WriteMeta = Omit<
@@ -53,6 +60,11 @@ const MOVE_TARGET_ERRORS: Record<MoveTargetIssue, string> = {
   SAME: 'moveSameLocation',
   QUALITY: 'moveQuality',
   OCCUPIED: 'moveOccupied',
+  BATTERY_REQUIRED: 'moveBattery',
+  BATTERY_RESERVED: 'moveBatteryReserved',
+  MIXED_QUALITY: 'moveQuality',
+  MIXED_SKU: 'moveMixedSku',
+  MIXED_LOT: 'moveMixedLot',
 }
 
 /**
@@ -63,7 +75,7 @@ export function applyInventoryAction(
   state: SeedData,
   c: InventoryCommand,
   operator: string,
-  at = new Date().toISOString(),
+  at = nowIso(),
   terminal: InventoryTerminal = 'WEB',
 ): InventoryActionResult {
   const patch: Patch = structuredClone({
@@ -109,6 +121,7 @@ export function applyInventoryAction(
       | 'warehouseCode'
       | 'customerId'
       | 'skuCode'
+      | 'wmsBatchNo'
       | 'batchNo'
       | 'productionDate'
       | 'expiryDate'
@@ -126,6 +139,7 @@ export function applyInventoryAction(
         r.locationCode === locationCode &&
         (r.containerId ?? '') === (from.containerId ?? '') &&
         r.qualityType === qualityType &&
+        (r.wmsBatchNo ?? '') === (from.wmsBatchNo ?? '') &&
         (r.batchNo ?? '') === (from.batchNo ?? '') &&
         (r.productionDate ?? '') === (from.productionDate ?? '') &&
         (r.expiryDate ?? '') === (from.expiryDate ?? ''),
@@ -139,6 +153,7 @@ export function applyInventoryAction(
         skuCode: from.skuCode,
         locationCode,
         qualityType,
+        wmsBatchNo: from.wmsBatchNo,
         batchNo: from.batchNo,
         productionDate: from.productionDate,
         expiryDate: from.expiryDate,
@@ -222,6 +237,7 @@ export function applyInventoryAction(
         containerId: r.containerId,
         customerId: r.customerId,
         skuCode: r.skuCode,
+        wmsBatchNo: r.wmsBatchNo,
         batchNo: r.batchNo,
         productionDate: r.productionDate,
         expiryDate: r.expiryDate,
@@ -364,6 +380,7 @@ export function applyInventoryAction(
             sourceLocation: r.locationCode,
             targetLocation: targetCode,
             containerId: input.targetContainerId,
+            wmsBatchNo: r.wmsBatchNo,
             batchNo: r.batchNo,
             expiryDate: r.expiryDate,
             qualityType: r.qualityType,
@@ -462,9 +479,8 @@ export function applyInventoryAction(
           l.countedQty = e.qty
           // 数量盘点只校正数量；只有现场逐件扫到的 SN 才能作为身份差异依据。
           // 尤其数字录入为 0 时，空 SN 列表不代表已逐件确认所有账面 SN 均丢失。
-          l.countedSerialNos = master(l.customerId, l.skuCode)?.snEnabled && e.serialNos.length > 0
-            ? [...e.serialNos]
-            : undefined
+          l.countedSerialNos =
+            master(l.customerId, l.skuCode)?.snEnabled && e.serialNos.length > 0 ? [...e.serialNos] : undefined
           l.countedBy = operator
           l.countedAt = at
           if (e.note !== undefined) l.diffNote = e.note.trim() || undefined
@@ -488,7 +504,8 @@ export function applyInventoryAction(
         if ((m?.batchEnabled || m?.expiryEnabled) && !c.batchNo?.trim()) reject('batchRequired')
         const dates = m?.expiryEnabled ? completeExpiryDatePair(c, m.shelfLifeDays) : undefined
         if (m?.expiryEnabled && !dates) reject('expiryDateOrProductionRequired')
-        if (dates?.productionDate && dates.expiryDate && dates.productionDate > dates.expiryDate) reject('dateOrderInvalid')
+        if (dates?.productionDate && dates.expiryDate && dates.productionDate > dates.expiryDate)
+          reject('dateOrderInvalid')
         if (!positive(c.qty)) reject('countQty')
         checkSerials(c.customerId, c.skuCode, c.qty, c.serialNos)
         // 同一 SN 只能盘在一行：其他行已录到的不能再新增
@@ -550,6 +567,7 @@ export function applyInventoryAction(
                   customerId: l.customerId,
                   skuCode: l.skuCode,
                   containerId: l.containerId ?? p.containerId,
+                  wmsBatchNo: l.wmsBatchNo,
                   batchNo: l.batchNo,
                   productionDate: l.productionDate,
                   expiryDate: l.expiryDate,

@@ -3,21 +3,19 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
+import { DueTag } from '@/components/biz/due-tag'
+import { sumMoney } from '@/lib/format'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailTabs } from '@/components/biz/detail-tabs'
-import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
+import { BizCode, CodeName, DateTime, DocNo, Empty, Money, Num } from '@/components/biz/display'
+import { ProductCell } from '@/components/biz/product-cell'
 import { DetailOverview, DetailTitle, PageContainer, Panel, Section } from '@/components/biz/page-container'
 import { RowActions } from '@/components/biz/row-actions'
 import { StatusBadge, TagLabel } from '@/components/biz/status-badge'
 import { SummaryCard, SummaryMetrics, SummaryProgress } from '@/components/biz/summary-card'
 import { Button } from '@/components/ui/button'
 import { OptionSelect } from '@/components/biz/option-select'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import {
   outboundPickStatusMeta,
   outboundPutbackStatusMeta,
@@ -51,6 +49,7 @@ import type {
   OutboundVerification,
   SpecifiedStock,
 } from '@/types/outbound'
+import { OrderInsightSections } from './order-insight-sections'
 import { OutboundMockDialog } from './mock-dialog'
 import { HandoverDialog, PackInfoDialog, ShipDialog, UnpickDialog } from './order-dialogs'
 import { outboundLogColumns, outboundLogs } from './outbound-log-columns'
@@ -118,6 +117,9 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
   const channel = channelMasters.find((ch) => ch.code === o.channelCode)
   const carrier = carrierMasters.find((c) => c.code === channel?.carrierCode)
   const shipped = o.status === 'SHIPPED'
+  const declared = sumMoney(
+    o.items.map((i) => ({ value: sku(i.skuCode, o.customerId)?.declaredValue, qty: i.demandQty })),
+  )
   const live = !shipped && o.status !== 'CANCELLED'
   const isOther = o.type === 'OTHER'
   const allocationContainerOptions = useMemo(() => {
@@ -221,7 +223,10 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
       qty('planned', t('outbound.ui.planned')),
       qty('picked', t('outbound.ui.pickedQty')),
       qty('short', t('outbound.ui.short')),
-      col.accessor('createdAt', { header: t('outbound.ui.createdAt'), cell: ({ getValue }) => <DateTime value={getValue()} /> }),
+      col.accessor('createdAt', {
+        header: t('outbound.ui.createdAt'),
+        cell: ({ getValue }) => <DateTime value={getValue()} />,
+      }),
     ])
   }, [navigate, o.no, t])
 
@@ -254,6 +259,11 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
         header: t('outbound.ui.tracking'),
         cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
       }),
+      col.accessor('weightKg', {
+        header: t('outbound.ui.weight'),
+        meta: { align: 'right' },
+        cell: ({ getValue }) => (getValue() ? <span className="tabular-nums">{getValue()} kg</span> : <Empty />),
+      }),
       col.accessor((v) => sumBy(v, (l) => l.qty), {
         id: 'qty',
         header: t('outbound.ui.verifyQty'),
@@ -267,7 +277,10 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
         cell: ({ getValue }) => <Num value={getValue()} />,
       }),
       col.accessor('operator', { header: t('outbound.ui.verifier') }),
-      col.accessor('at', { header: t('outbound.ui.verifiedAt'), cell: ({ getValue }) => <DateTime value={getValue()} /> }),
+      col.accessor('at', {
+        header: t('outbound.ui.verifiedAt'),
+        cell: ({ getValue }) => <DateTime value={getValue()} />,
+      }),
       col.display({
         id: 'actions',
         header: t('common.actions'),
@@ -303,7 +316,10 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
   const handoverColumns = useMemo(() => {
     const col = createDataColumns<OutboundHandover>()
     return col.columns([
-      col.accessor('no', { header: t('outbound.ui.handoverNo'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
+      col.accessor('no', {
+        header: t('outbound.ui.handoverNo'),
+        cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
+      }),
       col.accessor('method', {
         header: t('outbound.ui.handoverMethod'),
         cell: ({ getValue }) => t(`outbound.handoverMethods.${getValue()}`),
@@ -325,14 +341,20 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
         meta: { align: 'right' },
         cell: ({ getValue }) => <Num value={getValue()} />,
       }),
-      col.accessor('at', { header: t('outbound.ui.handoverTime'), cell: ({ getValue }) => <DateTime value={getValue()} /> }),
+      col.accessor('at', {
+        header: t('outbound.ui.handoverTime'),
+        cell: ({ getValue }) => <DateTime value={getValue()} />,
+      }),
       col.accessor('operator', { header: t('outbound.ui.registrant') }),
       col.accessor((h) => (h.attachments ?? []).join(t('common.listSeparator')), {
         id: 'attachments',
         header: t('outbound.ui.attachments'),
         cell: ({ getValue }) => getValue() || <Empty />,
       }),
-      col.accessor('remark', { header: t('outbound.ui.handoverRemark'), cell: ({ getValue }) => getValue() || <Empty /> }),
+      col.accessor('remark', {
+        header: t('outbound.ui.handoverRemark'),
+        cell: ({ getValue }) => getValue() || <Empty />,
+      }),
     ])
   }, [channelMasters, t])
 
@@ -345,7 +367,10 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
           <DocNo onClick={() => navigate(`/wms/outbound/return-putaway/${getValue()}`)}>{getValue()}</DocNo>
         ),
       }),
-      col.accessor('reason', { header: t('outbound.ui.reason'), cell: ({ getValue }) => <TagLabel meta={unpickReasonMeta[getValue()]} /> }),
+      col.accessor('reason', {
+        header: t('outbound.ui.reason'),
+        cell: ({ getValue }) => <TagLabel meta={unpickReasonMeta[getValue()]} />,
+      }),
       col.accessor('status', {
         header: t('common.status'),
         cell: ({ getValue }) => <StatusBadge meta={outboundPutbackStatusMeta[getValue()]} />,
@@ -362,7 +387,10 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
         meta: { align: 'right' },
         cell: ({ getValue }) => <Num value={getValue()} />,
       }),
-      col.accessor('createdAt', { header: t('outbound.ui.createdAt'), cell: ({ getValue }) => <DateTime value={getValue()} /> }),
+      col.accessor('createdAt', {
+        header: t('outbound.ui.createdAt'),
+        cell: ({ getValue }) => <DateTime value={getValue()} />,
+      }),
     ])
   }, [navigate, t])
 
@@ -371,7 +399,10 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
     return col.columns([
       col.accessor('skuCode', {
         header: t('outbound.ui.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue(), o.customerId)?.name} />,
+        cell: ({ getValue }) => {
+          const master = sku(getValue(), o.customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor('shippedQty', {
         header: t('outbound.ui.shipped'),
@@ -415,7 +446,9 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link to={`/pda/verify?step=scan&no=${encodeURIComponent(o.no)}`}>{t('outbound.ui.goVerifyPda')}</Link>
+                  <Link to={`/pda/verify?step=scan&no=${encodeURIComponent(o.no)}`}>
+                    {t('outbound.ui.goVerifyPda')}
+                  </Link>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -484,7 +517,11 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
                 },
                 { label: t('outbound.ui.picked'), value: totals.picked, tone: 'blue' },
                 { label: t('outbound.ui.verified'), value: totals.verified },
-                { label: t('outbound.ui.shipped'), value: totals.shipped ?? <Empty />, tone: shipped ? 'green' : undefined },
+                {
+                  label: t('outbound.ui.shipped'),
+                  value: totals.shipped ?? <Empty />,
+                  tone: shipped ? 'green' : undefined,
+                },
                 { label: t('outbound.ui.unshipped'), value: totals.unshipped ?? 0, tone: 'orange', hidden: !shipped },
               ]}
             />
@@ -525,6 +562,20 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
             <DescriptionItem label={t('outbound.ui.createdAt')}>
               <DateTime value={o.createdAt} />
             </DescriptionItem>
+            <DescriptionItem label={t('ops.due.column')}>
+              <DueTag order={o} />
+            </DescriptionItem>
+            <DescriptionItem label={t('ops.money.declaredTotal')}>
+              {declared.length ? (
+                <span className="flex flex-col">
+                  {declared.map((m) => (
+                    <Money key={m.currency} value={m} />
+                  ))}
+                </span>
+              ) : (
+                <Empty />
+              )}
+            </DescriptionItem>
             <DescriptionItem label={t('outbound.ui.recipient')}>{o.recipient || <Empty />}</DescriptionItem>
             <DescriptionItem label={t('outbound.ui.phone')}>{o.phone || <Empty />}</DescriptionItem>
             {shipped && (
@@ -555,6 +606,8 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
         </Section>
       </DetailOverview>
 
+      <OrderInsightSections order={o} />
+
       <DetailTabs
         param="tab"
         items={[
@@ -562,7 +615,9 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
             value: 'items',
             label: t('outbound.ui.tabItems'),
             count: o.items.length,
-            content: <DataTable data={o.items} columns={itemColumns} getRowId={(i) => String(i.lineNo)} selectable={false} />,
+            content: (
+              <DataTable data={o.items} columns={itemColumns} getRowId={(i) => String(i.lineNo)} selectable={false} />
+            ),
           },
           {
             value: 'specified',
@@ -672,12 +727,14 @@ function OrderDetail({ order: o, backTo }: { order: OutboundOrder; backTo: strin
   )
 }
 
-type SkuLookup = (code: string, customerId?: string) => { name?: string } | undefined
+type SkuLookup = (code: string, customerId?: string) => { name?: string; barcode?: string } | undefined
 
 function useItemColumns(o: OutboundOrder, t: Translate, sku: SkuLookup) {
   return useMemo(() => {
     const col = createDataColumns<OutboundItem>()
-    const qty = (id: 'demand' | 'reserved' | 'shortage' | 'picked' | 'waiting' | 'verified' | 'shipped' | 'unshipped') =>
+    const qty = (
+      id: 'demand' | 'reserved' | 'shortage' | 'picked' | 'waiting' | 'verified' | 'shipped' | 'unshipped',
+    ) =>
       col.accessor((i) => lineQty(o, i)[id] ?? -1, {
         id,
         header: t(`outbound.ui.${id}`),
@@ -688,7 +745,10 @@ function useItemColumns(o: OutboundOrder, t: Translate, sku: SkuLookup) {
       col.accessor('lineNo', { header: t('outbound.ui.lineNo'), meta: { align: 'right' } }),
       col.accessor('skuCode', {
         header: t('outbound.ui.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue(), o.customerId)?.name} className="max-w-60" />,
+        cell: ({ getValue }) => {
+          const master = sku(getValue(), o.customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       qty('demand'),
       qty('reserved'),
@@ -706,7 +766,13 @@ function useSpecifiedColumns(
   o: OutboundOrder,
   t: Translate,
   sku: SkuLookup,
-  inventory: { id: string; skuCode: string; locationCode: string; batchNo?: string; qualityType: keyof typeof qualityMeta }[],
+  inventory: {
+    id: string
+    skuCode: string
+    locationCode: string
+    batchNo?: string
+    qualityType: keyof typeof qualityMeta
+  }[],
 ) {
   return useMemo(() => {
     const col = createDataColumns<SpecifiedStock>()
@@ -716,7 +782,10 @@ function useSpecifiedColumns(
       col.accessor((p) => inv(p)?.skuCode ?? o.items.find((i) => i.lineNo === p.itemNo)?.skuCode ?? '', {
         id: 'sku',
         header: t('outbound.ui.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue(), o.customerId)?.name} />,
+        cell: ({ getValue }) => {
+          const master = sku(getValue(), o.customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor((p) => inv(p)?.locationCode ?? '', {
         id: 'location',
@@ -731,7 +800,8 @@ function useSpecifiedColumns(
       col.accessor((p) => inv(p)?.qualityType ?? '', {
         id: 'quality',
         header: t('outbound.ui.quality'),
-        cell: ({ getValue }) => (getValue() ? <TagLabel meta={qualityMeta[getValue() as keyof typeof qualityMeta]} /> : <Empty />),
+        cell: ({ getValue }) =>
+          getValue() ? <TagLabel meta={qualityMeta[getValue() as keyof typeof qualityMeta]} /> : <Empty />,
       }),
       col.accessor('qty', {
         header: t('outbound.ui.specifiedQty'),

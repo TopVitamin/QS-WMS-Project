@@ -12,6 +12,11 @@ export interface InboundListFilters {
   arrivalMethod: string
   containerNo: string
   trackingNo: string
+  supplier: string
+  purchaseNo: string
+  vehicleNo: string
+  etaFrom: string
+  etaTo: string
   createdFrom: string
   createdTo: string
   completedFrom: string
@@ -29,6 +34,11 @@ export const emptyInboundListFilters: InboundListFilters = {
   arrivalMethod: FILTER_ALL,
   containerNo: '',
   trackingNo: '',
+  supplier: '',
+  purchaseNo: '',
+  vehicleNo: '',
+  etaFrom: '',
+  etaTo: '',
   createdFrom: '',
   createdTo: '',
   completedFrom: '',
@@ -42,6 +52,12 @@ function matchDateRange(iso: string | undefined, from: string, to: string): bool
   if (from && ts < new Date(from).getTime()) return false
   if (to && ts > new Date(to).getTime() + 86_400_000) return false
   return true
+}
+
+/** 任意一个值包含关键字即命中；没填关键字时放行 */
+function containsAny(raw: string, ...values: (string | undefined)[]): boolean {
+  const q = raw.trim().toLowerCase()
+  return !q || values.some((v) => v?.toLowerCase().includes(q))
 }
 
 /** 单号筛选：包含匹配，支持空格分词多号；只比对入库单号本身 */
@@ -88,6 +104,11 @@ export function matchInboundListFilters(
   ) {
     return false
   }
+  const supply = order.supply
+  if (!containsAny(filters.supplier, supply?.supplierCode, supply?.supplierName)) return false
+  if (!containsAny(filters.purchaseNo, supply?.purchaseNo, supply?.receiptNoticeNo, supply?.deliveryNoteNo)) return false
+  if (!containsAny(filters.vehicleNo, supply?.vehicleNo)) return false
+  if (!matchDateRange(order.etaAt, filters.etaFrom, filters.etaTo)) return false
   if (!matchDateRange(order.createdAt, filters.createdFrom, filters.createdTo)) return false
   if (!matchDateRange(order.completedAt, filters.completedFrom, filters.completedTo)) return false
   return true

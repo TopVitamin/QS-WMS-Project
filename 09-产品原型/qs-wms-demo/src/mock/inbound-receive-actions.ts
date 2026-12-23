@@ -1,6 +1,7 @@
+import { nowIso } from '@/lib/clock'
 import { warehouseSerialStocks, serialStockId, updateSerialStocks } from '@/lib/serial-stock'
 import { lineUnreceivedQty, recomputeInboundOrder, stagingLocationCode } from '@/lib/inbound-derive'
-import { countingStocktake } from '@/lib/inventory-derive'
+import { countingStocktake, inboundExpiryIssue, warehouseLocalDate } from '@/lib/inventory-derive'
 import { balanceLog } from '@/lib/inventory-ledger'
 import { isNewSku } from '@/lib/new-sku'
 import { nextDocNo } from '@/lib/doc-no'
@@ -15,7 +16,7 @@ import {
   canReceiveAnotherBatch,
   findContainer,
   receiptContainerIssue,
-  upsertReceivingContainers,
+  settleReceivedContainers,
 } from './container-actions'
 import type {
   ContainerReceiptLineInput,
@@ -63,32 +64,28 @@ function containerCapacityIssue(
     )
     pieces += qty
     weightKg += qty * (master?.grossWeightKg ?? 0)
-    volumeM3 +=
-      qty * (((master?.lengthCm ?? 0) * (master?.widthCm ?? 0) * (master?.heightCm ?? 0)) / 1_000_000)
+    volumeM3 += qty * (((master?.lengthCm ?? 0) * (master?.widthCm ?? 0) * (master?.heightCm ?? 0)) / 1_000_000)
   }
   /** 同一容器继续收新批次时，已有暂存数量也占容量 */
   state.inventory
-    .filter(
-      (row) =>
-        row.containerId === containerIdOf(warehouseCode, containerNo) &&
-        row.onHandQty > 0,
-    )
+    .filter((row) => row.containerId === containerIdOf(warehouseCode, containerNo) && row.onHandQty > 0)
     .forEach((row) => addSkuQty(row.skuCode, row.onHandQty))
   for (const line of lines) {
-    addSkuQty(line.skuCode, line.goodQty + line.defectQty + (line.rejectedQty ?? 0))
+    /** 拒收的货不进容器，不占容量 */
+    addSkuQty(line.skuCode, line.goodQty + line.defectQty)
   }
 
   const exceeded: string[] = []
   if (container.maxPieces != null && pieces > container.maxPieces)
-    exceeded.push(`件数 ${pieces} > ${container.maxPieces}`)
+    exceeded.push(`${pieces} > ${container.maxPieces} pcs`)
   if (container.maxWeightKg != null && weightKg > container.maxWeightKg)
-    exceeded.push(`毛重 ${round(weightKg)}kg > ${container.maxWeightKg}kg`)
+    exceeded.push(`${round(weightKg)} > ${container.maxWeightKg} kg`)
   if (container.maxVolumeM3 != null && volumeM3 > container.maxVolumeM3)
-    exceeded.push(`体积 ${round(volumeM3)}m³ > ${container.maxVolumeM3}m³`)
+    exceeded.push(`${round(volumeM3)} > ${container.maxVolumeM3} m³`)
   if (exceeded.length === 0) return undefined
   return {
     errorKey: 'inbound.receive.containerOverCapacity',
-    params: { no: containerNo, detail: exceeded.join('；') },
+    params: { no: containerNo, detail: exceeded.join(', ') },
   }
 }
 
@@ -144,6 +141,7 @@ function appendPutawayPlan(
     skuCode: string
     qty: number
     receiptLineNo: number
+    wmsBatchNo?: string
     batchNo?: string
     productionDate?: string
     expiryDate?: string
@@ -167,6 +165,7 @@ function appendPutawayPlan(
     skuCode: input.skuCode,
     planQty: input.qty,
     receiptLineNo: input.receiptLineNo,
+    wmsBatchNo: input.wmsBatchNo,
     batchNo: input.batchNo,
     productionDate: input.productionDate,
     expiryDate: input.expiryDate,
@@ -178,6 +177,7 @@ function appendPutawayPlan(
     const lineIdx = planLines.findIndex(
       (l) =>
         l.skuCode === input.skuCode &&
+        (l.wmsBatchNo ?? '') === (input.wmsBatchNo ?? '') &&
         (l.batchNo ?? '') === (input.batchNo ?? '') &&
         (l.productionDate ?? '') === (input.productionDate ?? '') &&
         (l.expiryDate ?? '') === (input.expiryDate ?? ''),
@@ -226,6 +226,8 @@ function appendPutawayPlan(
 export function applyReceipt(
   state: SeedData,
   input: { inboundNo: string; containers: ReceiptContainerInput[]; operator: string },
+  /** 业务发生时间；页面不传，演示种子按固定时间回放时传入 */
+  ts = nowIso(),
 ): ActionResult & { patch?: Partial<SeedData> } {
   const { inboundNo, operator } = input
 
@@ -255,23 +257,27 @@ export function applyReceipt(
         containerNo: c.containerNo,
         inboundNo,
       })
-      const issue = receiptContainerIssue(state.containers ?? [], order.warehouseCode, order.customerId, c.containerNo, {
-        allowPutawaying,
-      })
-      if (issue) return { ok: false, errorKey: issue }
-      const capacity = containerCapacityIssue(
-        state,
-        order.customerId,
+      const issue = receiptContainerIssue(
+        state.containers ?? [],
         order.warehouseCode,
+        order.customerId,
         c.containerNo,
-        c.lines,
+        {
+          allowPutawaying,
+        },
       )
+      if (issue) return { ok: false, errorKey: issue }
+      const capacity = containerCapacityIssue(state, order.customerId, order.warehouseCode, c.containerNo, c.lines)
       if (capacity) return { ok: false, ...capacity }
     }
   }
 
   /** R04：同一 SKU 历史实收＋拒收，加本次各容器合计，不得超过预计；新品未维护阻断整次提交 */
   const activityBySku = new Map<string, number>()
+  const today = warehouseLocalDate(
+    state.warehouses.find((w) => w.code === order.warehouseCode)?.timezone ?? 'UTC',
+    new Date(ts),
+  )
   const existingSerials = new Set(
     warehouseSerialStocks(state)
       .filter((r) => r.status === 'IN_STOCK')
@@ -312,6 +318,15 @@ export function applyReceipt(
           return { ok: false, errorKey: 'inbound.receive.dateOrderInvalid' }
         line.productionDate = dates.productionDate
         line.expiryDate = dates.expiryDate
+        /** 效期准入：良品、不良品都不能收，只能改记拒收 */
+        const admission = inboundExpiryIssue(line.expiryDate, master, today)
+        if (admission) {
+          return {
+            ok: false,
+            errorKey: 'inbound.receive.expiryBelowInboundDays',
+            params: { sku: line.skuCode, ...admission },
+          }
+        }
       }
       /**
        * 同一容器可以继续收不同批次，但同一批次不能重复提交。
@@ -377,7 +392,6 @@ export function applyReceipt(
     if (activity > lineUnreceivedQty(item)) return { ok: false, errorKey: 'inbound.receive.overRemain' }
   }
 
-  const ts = new Date().toISOString()
   const receivingStaging = state.warehouseMasters.find((w) => w.code === order.warehouseCode)?.receivingStagingLocation
   const stagingCode = stagingLocationCode(state.locations, order.warehouseCode, receivingStaging)
   const receiptNo = nextDocNo(
@@ -385,10 +399,16 @@ export function applyReceipt(
     (state.receiptRecords ?? []).map((r) => r.receiptNo),
     ts,
   )
+  /** WMS批次号按收货明细行生成，用于内部追溯；产品批号仍是现场采集的外部值 */
+  const usedWmsBatchNos = (state.receiptRecords ?? [])
+    .flatMap((r) => r.lines.map((line) => line.wmsBatchNo))
+    .filter((no): no is string => Boolean(no))
   const receiptLines: ReceiptRecordLine[] = containers
     .flatMap((c) => c.lines.map((line) => ({ line, containerNo: c.containerNo })))
     .map(({ line, containerNo }, i) => {
       const rejectedQty = line.rejectedQty ?? 0
+      const wmsBatchNo = nextDocNo('WB', usedWmsBatchNos, ts)
+      usedWmsBatchNos.push(wmsBatchNo)
       return {
         lineNo: i + 1,
         skuCode: line.skuCode,
@@ -399,6 +419,7 @@ export function applyReceipt(
         goodQty: line.goodQty,
         defectQty: line.defectQty,
         rejectReason: rejectedQty > 0 ? line.rejectReason : undefined,
+        wmsBatchNo,
         batchNo: line.batchNo?.trim() || undefined,
         productionDate: line.productionDate,
         expiryDate: line.expiryDate,
@@ -462,24 +483,13 @@ export function applyReceipt(
   const inventory = [...state.inventory]
   const inventoryLogs: InventoryLog[] = [...state.inventoryLogs]
   /** 先建档/更新本批容器，规则按容器类型筛选时才能读到本次新扫入的档案 */
-  const receivableContainerNos = new Set(
-    containers
-      .filter((c) => c.lines.some((line) => line.goodQty + line.defectQty > 0))
-      .map((c) => c.containerNo?.trim().toUpperCase())
-      .filter((no): no is string => Boolean(no)),
-  )
-  const nextContainers = upsertReceivingContainers(state.containers ?? [], {
+  const nextContainers = settleReceivedContainers(state.containers ?? [], {
     warehouseCode: order.warehouseCode,
     customerId: order.customerId,
-    containerNos: containers.map((c) => c.containerNo).filter((no): no is string => Boolean(no)),
+    groups: containers,
     operator,
     at: ts,
-  }).map((container) =>
-    /** 只拒收的容器没有可上架内容：直接释放，避免停在上架中且没有上架单可提交 */
-    receivableContainerNos.has(container.containerNo.trim().toUpperCase())
-      ? container
-      : { ...container, status: 'RELEASED' as const, currentLocationCode: undefined },
-  )
+  })
   const docType = order.bizType === 'TRANSFER' ? ('TRANSFER_INBOUND' as const) : ('NORMAL_INBOUND' as const)
 
   /** 收货确认按品质记入收货暂存库位，返回变化后的库存明细行，用来写流水 */
@@ -492,6 +502,7 @@ export function applyReceipt(
     expiryDate?: string,
     serialNos?: string[],
     containerId?: string,
+    wmsBatchNo?: string,
   ): InventoryRecord | undefined => {
     if (qty <= 0) return undefined
     const locked = qualityType === 'DEFECTIVE' ? qty : 0
@@ -503,6 +514,7 @@ export function applyReceipt(
         r.customerId === order.customerId &&
         (r.containerId ?? '') === (containerId ?? '') &&
         r.qualityType === qualityType &&
+        r.wmsBatchNo === wmsBatchNo &&
         r.batchNo === batchNo &&
         r.productionDate === productionDate &&
         r.expiryDate === expiryDate,
@@ -524,6 +536,7 @@ export function applyReceipt(
       containerId,
       skuCode,
       qualityType,
+      wmsBatchNo,
       batchNo,
       productionDate,
       expiryDate,
@@ -563,6 +576,7 @@ export function applyReceipt(
         line.expiryDate,
         line.goodSerialNos,
         line.containerId,
+        line.wmsBatchNo,
       ),
       line.goodQty,
     )
@@ -576,6 +590,7 @@ export function applyReceipt(
         line.expiryDate,
         line.defectSerialNos,
         line.containerId,
+        line.wmsBatchNo,
       ),
       line.defectQty,
     )
@@ -590,6 +605,7 @@ export function applyReceipt(
       containerId: line.containerId,
       skuCode: line.skuCode,
       receiptLineNo: line.lineNo ?? 0,
+      wmsBatchNo: line.wmsBatchNo,
       batchNo: line.batchNo,
       productionDate: line.productionDate,
       expiryDate: line.expiryDate,

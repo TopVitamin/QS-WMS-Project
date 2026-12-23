@@ -219,6 +219,16 @@ export function useMoveFlow() {
         return row.qualityType === 'DEFECTIVE' ? t('pdaMove.errDefectOnly') : t('pdaMove.errNoDefectTarget', { code })
       case 'OCCUPIED':
         return t('pdaMove.errOccupied', { code })
+      case 'MIXED_QUALITY':
+        return row.qualityType === 'DEFECTIVE' ? t('pdaMove.errDefectOnly') : t('pdaMove.errNoDefectTarget', { code })
+      case 'BATTERY_REQUIRED':
+        return t('pdaMove.errBattery', { code })
+      case 'BATTERY_RESERVED':
+        return t('pdaMove.errBatteryReserved', { code })
+      case 'MIXED_SKU':
+        return t('pdaMove.errMixedSku', { code })
+      case 'MIXED_LOT':
+        return t('pdaMove.errMixedLot', { code })
       default:
         return t('pdaMove.errTarget', { code })
     }

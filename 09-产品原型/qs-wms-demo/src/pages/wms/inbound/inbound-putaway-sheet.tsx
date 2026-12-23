@@ -6,7 +6,7 @@ import { DetailSheet } from '@/components/biz/detail-sheet'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { StatusBadge, TagLabel } from '@/components/biz/status-badge'
 import { putawayOrderStatusMeta, qualityMeta } from '@/config/status'
-import { planQty, submittedQty } from '@/lib/putaway'
+import { pendingSubmitQty, planQty, submittedQty } from '@/lib/putaway'
 import type { PutawayOrder } from '@/types/inbound'
 import { usePutawayActualColumns, usePutawayPlanColumns } from './putaway-line-columns'
 
@@ -33,8 +33,9 @@ export function InboundPutawaySheet({ order, onClose }: { order?: PutawayOrder; 
 
 function PutawaySheetBody({ order }: { order: PutawayOrder }) {
   const { t } = useTranslation()
-  const planColumns = usePutawayPlanColumns()
+  const planColumns = usePutawayPlanColumns(order.customerId)
   const actualColumns = usePutawayActualColumns(order)
+  const pendingPlanLines = order.planLines.filter((line) => pendingSubmitQty(order, line.lineNo) > 0)
 
   return (
     <>
@@ -57,15 +58,16 @@ function PutawaySheetBody({ order }: { order: PutawayOrder }) {
           {
             value: 'plan',
             label: t('inbound.putawayPlanTab'),
-            count: order.planLines.length,
+            count: pendingPlanLines.length,
             content: (
               <DataTable
-                data={order.planLines}
+                data={pendingPlanLines}
                 columns={planColumns}
                 getRowId={(line) => String(line.lineNo)}
                 selectable={false}
                 showColumnSettings={false}
                 paginate={false}
+                emptyText={t('putaway.planCleared')}
               />
             ),
           },

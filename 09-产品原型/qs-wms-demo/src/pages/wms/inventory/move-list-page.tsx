@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DateRangePickerField } from '@/components/biz/date-range-picker-field'
 import { BizCode, CodeName, DateTime, DocNo, Num } from '@/components/biz/display'
+import { GoodsCell, ListCell } from '@/components/biz/doc-cells'
 import { FilterBar, FilterItem } from '@/components/biz/filter-bar'
 import { OptionSelect } from '@/components/biz/option-select'
 import { PageContainer, Panel } from '@/components/biz/page-container'
@@ -73,6 +74,22 @@ export function MoveListPage() {
           <CodeName code={customerCode(getValue())} name={customerName(getValue())} className="max-w-48" />
         ),
       }),
+      col.display({
+        id: 'goods',
+        header: t('insight.goods'),
+        cell: ({ row }) => <GoodsCell lines={row.original.lines} nameOf={skuName} />,
+      }),
+      col.display({
+        id: 'containers',
+        header: t('inventory.containerNo'),
+        cell: ({ row }) => (
+          <ListCell
+            values={[
+              ...new Set(row.original.lines.flatMap((l) => (l.containerId ? [l.containerId.split('::')[1]] : []))),
+            ]}
+          />
+        ),
+      }),
       col.accessor((m) => m.lines.length, {
         id: 'lineCount',
         header: t('inventory.move.lineCount'),
@@ -105,7 +122,7 @@ export function MoveListPage() {
         cell: ({ getValue }) => <DateTime value={getValue()} />,
       }),
     ])
-  }, [customerCode, customerName, listSearch, navigate, t])
+  }, [customerCode, customerName, listSearch, navigate, skuName, t])
 
   return (
     <PageContainer

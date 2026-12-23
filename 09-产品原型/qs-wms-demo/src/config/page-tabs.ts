@@ -33,6 +33,11 @@ export function resolvePageTab(pathname: string): PageTab | undefined {
   if (putawayRuleEdit) return { path: pathname, titleKey: 'putawayRule.tabEdit' }
   const putawayRuleDetail = pathname.match(/^\/wms\/rules\/putaway\/[^/]+$/)
   if (putawayRuleDetail) return { path: pathname, titleKey: 'putawayRule.tabDetail' }
+  if (pathname === '/wms/rules/turnover/new') return { path: pathname, titleKey: 'allocationRule.tabCreate' }
+  if (/^\/wms\/rules\/turnover\/[^/]+\/edit$/.test(pathname))
+    return { path: pathname, titleKey: 'allocationRule.tabEdit' }
+  if (pathname === '/wms/rules/wave/new') return { path: pathname, titleKey: 'waveRule.tabCreate' }
+  if (/^\/wms\/rules\/wave\/[^/]+\/edit$/.test(pathname)) return { path: pathname, titleKey: 'waveRule.tabEdit' }
 
   const inventoryDetail = pathname.match(/^\/wms\/inventory\/(moves|counts)\/[^/]+$/)
   if (inventoryDetail)
@@ -125,6 +130,11 @@ export function resolvePageTab(pathname: string): PageTab | undefined {
   const putawayDetail = pathname.match(/^\/wms\/inbound\/putaway\/([^/]+)$/)
   if (putawayDetail) {
     return { path: pathname, titleKey: 'putaway.tabDetail' }
+  }
+
+  const inboundReceipt = pathname.match(/^\/wms\/inbound\/orders\/([^/]+)\/receipts\/([^/]+)$/)
+  if (inboundReceipt) {
+    return { path: pathname, titleKey: 'inbound.tabReceiptDetail' }
   }
 
   const inboundReceive = pathname.match(/^\/wms\/inbound\/orders\/([^/]+)\/receive$/)

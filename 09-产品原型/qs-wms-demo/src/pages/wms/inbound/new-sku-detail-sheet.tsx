@@ -27,7 +27,7 @@ export function NewSkuDetailSheet({
   const navigate = useNavigate()
   const { sku, customerCode, customerName } = useLookups()
   const warehouseMasters = useDb((s) => s.warehouseMasters)
-  const master = record ? sku(record.skuCode) : undefined
+  const master = record ? sku(record.skuCode, record.customerId) : undefined
   const warehouseName = record ? warehouseMasters.find((w) => w.code === record.warehouseCode)?.name : undefined
 
   return (

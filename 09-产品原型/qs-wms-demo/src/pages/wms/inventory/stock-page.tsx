@@ -9,11 +9,14 @@ import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz
 import { FilterBar, FilterItem } from '@/components/biz/filter-bar'
 import { OptionSelect } from '@/components/biz/option-select'
 import { PageContainer, Panel } from '@/components/biz/page-container'
+import { StagedFor } from '@/components/biz/doc-cells'
+import { ProductCell } from '@/components/biz/product-cell'
 import { StatusBadge, TagLabel } from '@/components/biz/status-badge'
 import { StatusTabs } from '@/components/biz/status-tabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { expiryLevelMeta, inventoryTagMeta, qualityMeta, serialStatusMeta } from '@/config/status'
+import { useIsDomestic, useStagedSince, useStockOrigin } from '@/hooks/use-doc-insight'
 import { useListState } from '@/hooks/use-list-state'
 import { useNow } from '@/hooks/use-now'
 import {
@@ -34,11 +37,12 @@ import {
   type StockFilters,
   type StockView,
 } from '@/lib/inventory-list-match'
+import { indexSkuStock, stockAgeDays } from '@/lib/stock-insight'
 import { codeNameText } from '@/lib/typography'
 import { containerIdOf } from '@/lib/container-id'
 import { useDb, useLookups } from '@/mock/db'
 import { useSettings } from '@/stores/settings'
-import { AvailableQty, InventoryBasisHelp, LocationCode, StockFlags } from './inventory-shared'
+import { AvailableQty, DocLink, InventoryBasisHelp, LocationCode, StockFlags } from './inventory-shared'
 import { StockBalanceSheet } from './stock-balance-sheet'
 import { StockSerialSheet } from './stock-serial-sheet'
 import { StockSkuSheet } from './stock-sku-sheet'
@@ -64,6 +68,7 @@ function useStockData(warehouseCode: string) {
   const locations = useDb((s) => s.locations)
   const locationMasters = useDb((s) => s.locationMasters)
   const warehouses = useDb((s) => s.warehouses)
+  const inbounds = useDb((s) => s.inbounds)
   const now = useNow(60_000)
   return useMemo(() => {
     const s = {
@@ -78,9 +83,13 @@ function useStockData(warehouseCode: string) {
       locationMasters,
       warehouses,
     }
+    const balances = deriveBalances(s, warehouseCode, now)
+    const skus = deriveSkuStocks(s, warehouseCode)
+    const insight = indexSkuStock(balances, inbounds, warehouseCode)
     return {
-      skus: deriveSkuStocks(s, warehouseCode),
-      balances: deriveBalances(s, warehouseCode, now),
+      skus: [...skus, ...insight.incomingOnly(skus)],
+      insight: insight.of,
+      balances,
       serials: deriveSerials(s, warehouseCode),
     }
   }, [
@@ -94,6 +103,7 @@ function useStockData(warehouseCode: string) {
     locations,
     locationMasters,
     warehouses,
+    inbounds,
     warehouseCode,
     now,
   ])
@@ -118,6 +128,10 @@ export function StockPage() {
   const list = useListState<StockFilters, never>({ empty: emptyStockFilters, keepParams: KEEP_PARAMS })
   const { filters, draft, setDraft } = list
   const data = useStockData(warehouseCode)
+  const domestic = useIsDomestic()
+  const originOf = useStockOrigin()
+  const stagedSince = useStagedSince()
+  const nowMs = useNow(60_000).getTime()
   const skuName = useCallback((code: string, customerId?: string) => sku(code, customerId)?.name, [sku])
 
   const skuRows = useMemo(
@@ -133,13 +147,21 @@ export function StockPage() {
     () =>
       data.balances
         .filter((b) => matchBalance(b, filters, skuName))
+        .filter((b) => {
+          const q = filters.supply.trim().toLowerCase()
+          if (!q) return true
+          const supply = originOf(b.record.wmsBatchNo)?.supply
+          return [supply?.supplierName, supply?.supplierCode, supply?.purchaseNo].some((v) =>
+            v?.toLowerCase().includes(q),
+          )
+        })
         .sort(
           (a, b) =>
             a.record.skuCode.localeCompare(b.record.skuCode) ||
             a.record.locationCode.localeCompare(b.record.locationCode) ||
             (a.record.batchNo ?? '').localeCompare(b.record.batchNo ?? ''),
         ),
-    [data.balances, filters, skuName],
+    [data.balances, filters, skuName, originOf],
   )
   const serialRows = useMemo(
     () =>
@@ -177,6 +199,7 @@ export function StockPage() {
     setParams(nextParams, { replace: true })
   }
 
+  const insight = data.insight
   const customerOptions = customers.map((c) => ({ value: c.id, label: codeNameText(c.code, c.name) }))
 
   const skuColumns = useMemo(() => {
@@ -221,6 +244,34 @@ export function StockPage() {
         meta: { align: 'right' },
         cell: ({ getValue }) => <AvailableQty value={getValue()} />,
       }),
+      ...(
+        [
+          'inTransit',
+          'toReceive',
+          'receivingStaging',
+          'shippingStaging',
+          'inContainers',
+          'loose',
+          'containers',
+        ] as const
+      ).map((id) => {
+        const label = t(`insight.${id === 'containers' ? 'containerCountShort' : id}`)
+        const hint = id === 'inTransit' || id === 'toReceive' ? t(`insight.${id}Hint`) : undefined
+        return col.accessor((r) => insight(r)[id], {
+          id,
+          header: hint ? () => <span title={hint}>{label}</span> : label,
+          enableSorting: true,
+          meta: { align: 'right', label },
+          cell: ({ getValue }) => (getValue() ? <Num value={getValue()} /> : <Empty />),
+        })
+      }),
+      col.accessor((r) => stockAgeDays(insight(r).oldestInboundAt, nowMs) ?? -1, {
+        id: 'stockAge',
+        header: t('insight.stockAge'),
+        enableSorting: true,
+        meta: { align: 'right' },
+        cell: ({ getValue }) => (getValue() < 0 ? <Empty /> : t('insight.days', { count: getValue() })),
+      }),
       col.accessor('lastChangedAt', {
         header: t('inventory.lastChangedAt'),
         enableSorting: true,
@@ -228,24 +279,28 @@ export function StockPage() {
         cell: ({ getValue }) => <DateTime value={getValue()} />,
       }),
     ])
-  }, [openSheet, skuName, t])
+  }, [insight, nowMs, openSheet, skuName, t])
 
   const balanceColumns = useMemo(() => {
     const col = createDataColumns<BalanceRow>()
     return col.columns([
       col.accessor((b) => b.record.skuCode, {
         id: 'sku',
-        header: t('inventory.sku'),
+        header: t('common.product'),
         enableHiding: false,
         meta: { pin: 'left' },
-        cell: ({ row }) => (
-          <CodeName
-            code={row.original.record.skuCode}
-            name={skuName(row.original.record.skuCode, row.original.record.customerId)}
-            onClick={() => openSheet(row.original.id)}
-            className="max-w-64"
-          />
-        ),
+        cell: ({ row }) => {
+          const master = sku(row.original.record.skuCode, row.original.record.customerId)
+          return (
+            <ProductCell
+              code={row.original.record.skuCode}
+              barcode={master?.barcode}
+              name={master?.name}
+              onClick={() => openSheet(row.original.id)}
+              className="max-w-64"
+            />
+          )
+        },
       }),
       col.accessor((b) => b.record.customerId, {
         id: 'owner',
@@ -276,6 +331,11 @@ export function StockPage() {
           )
         },
       }),
+      col.accessor((b) => b.record.wmsBatchNo ?? '', {
+        id: 'wmsBatch',
+        header: t('inventory.wmsBatchNo'),
+        cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
+      }),
       col.accessor((b) => b.record.batchNo ?? '', {
         id: 'batch',
         header: t('inventory.batch'),
@@ -297,6 +357,34 @@ export function StockPage() {
         enableSorting: true,
         meta: { align: 'right' },
         cell: ({ getValue }) => <Num value={getValue()} />,
+      }),
+      col.accessor((b) => stockAgeDays(b.record.firstInboundAt, nowMs) ?? -1, {
+        id: 'stockAge',
+        header: t('insight.stockAge'),
+        enableSorting: true,
+        meta: { align: 'right' },
+        cell: ({ getValue }) => (getValue() < 0 ? <Empty /> : t('insight.days', { count: getValue() })),
+      }),
+      col.accessor((b) => stagedSince(b.record) ?? '', {
+        id: 'stagedFor',
+        header: t('insight.stagedFor'),
+        enableSorting: true,
+        cell: ({ getValue }) => <StagedFor since={getValue() || undefined} />,
+      }),
+      col.accessor((b) => originOf(b.record.wmsBatchNo)?.supply?.supplierName ?? '', {
+        id: 'supplier',
+        header: t('insight.supplier'),
+        cell: ({ getValue }) => getValue() || <Empty />,
+      }),
+      col.accessor((b) => originOf(b.record.wmsBatchNo)?.supply?.purchaseNo ?? '', {
+        id: 'purchaseNo',
+        header: t('insight.purchaseNo'),
+        cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
+      }),
+      col.accessor((b) => originOf(b.record.wmsBatchNo)?.inboundNo ?? '', {
+        id: 'sourceInbound',
+        header: t('insight.sourceInbound'),
+        cell: ({ getValue }) => (getValue() ? <DocLink no={getValue()} /> : <Empty />),
       }),
       col.accessor('daysLeft', {
         header: t('alignment.daysLeft'),
@@ -329,7 +417,7 @@ export function StockPage() {
         cell: ({ getValue }) => <DateTime value={getValue()} />,
       }),
     ])
-  }, [containers, openSheet, skuName, t])
+  }, [containers, nowMs, openSheet, originOf, sku, stagedSince, t])
 
   const serialColumns = useMemo(() => {
     const col = createDataColumns<SerialRow>()
@@ -462,6 +550,13 @@ export function StockPage() {
           <>
             {batchField}
             {containerField}
+            <FilterItem label={t('insight.supplierOrPurchase')}>
+              <Input
+                value={draft.supply}
+                placeholder={t('insight.supplierOrPurchaseHint')}
+                onChange={(e) => setDraft({ ...draft, supply: e.target.value })}
+              />
+            </FilterItem>
             <FilterItem label={t('inventory.stock.allocatableCondition')}>
               <OptionSelect
                 allOption
@@ -533,6 +628,8 @@ export function StockPage() {
         className="flex-1"
         data={skuRows}
         columns={skuColumns}
+        columnsKey="stock-sku"
+        initialColumnVisibility={{ inContainers: false, loose: false }}
         getRowId={(r) => r.id}
         onRowClick={(r) => openSheet(r.id)}
         emptyText={emptyText}
@@ -557,6 +654,16 @@ export function StockPage() {
         className="flex-1"
         data={balanceRows}
         columns={balanceColumns}
+        columnsKey={domestic ? 'stock-balance-domestic' : 'stock-balance-overseas'}
+        initialColumnVisibility={{
+          supplier: domestic,
+          purchaseNo: domestic,
+          expiry: !domestic,
+          daysLeft: !domestic,
+          wmsBatch: false,
+          sourceInbound: false,
+          lastChangedAt: false,
+        }}
         getRowId={(b) => b.id}
         onRowClick={(b) => openSheet(b.id)}
         emptyText={emptyText}
@@ -600,6 +707,7 @@ export function StockPage() {
           row={data.skus.find((r) => r.id === sheetId)}
           balances={data.balances}
           serials={data.serials}
+          insightOf={insight}
           onClose={closeSheet}
         />
       )}

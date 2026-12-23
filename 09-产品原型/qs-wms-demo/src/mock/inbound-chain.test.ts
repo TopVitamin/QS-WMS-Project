@@ -168,17 +168,40 @@ describe('入库主链数据走查', () => {
 
     expect(stock(s, 'CABLE-01', 'STAGE-IN-01', 'GOOD', 'BOX-WALK-01')).toBeUndefined()
     expect(stock(s, 'CABLE-01', 'STAGE-IN-01', 'DEFECTIVE', 'BOX-WALK-01')).toBeUndefined()
-    expect(stock(s, 'CABLE-01', 'A-01-01', 'GOOD')?.onHandQty).toBe(132)
-    expect(stock(s, 'CABLE-01', 'DEFECT-01', 'DEFECTIVE')?.onHandQty).toBe(10)
+    expect(
+      s.inventory
+        .filter(
+          (r) =>
+            r.warehouseCode === WH &&
+            r.customerId === OWNER &&
+            r.skuCode === 'CABLE-01' &&
+            r.locationCode === 'A-01-01' &&
+            r.qualityType === 'GOOD' &&
+            !r.containerId,
+        )
+        .reduce((n, r) => n + r.onHandQty, 0),
+    ).toBe(132)
+    expect(
+      s.inventory
+        .filter(
+          (r) =>
+            r.warehouseCode === WH &&
+            r.customerId === OWNER &&
+            r.skuCode === 'CABLE-01' &&
+            r.locationCode === 'DEFECT-01' &&
+            r.qualityType === 'DEFECTIVE',
+        )
+        .reduce((n, r) => n + r.onHandQty, 0),
+    ).toBe(10)
 
     const putawayLogs = s.inventoryLogs.filter((l) => l.type === 'PUTAWAY' && l.refNo === 'IB-WALK-0001')
     expect(putawayLogs).toHaveLength(4)
     expect(putawayLogs.map((l) => [l.locationCode, l.qtyChange, l.beforeQty, l.afterQty])).toEqual(
       expect.arrayContaining([
         ['STAGE-IN-01', -10, 10, 0],
-        ['A-01-01', 10, 122, 132],
+        ['A-01-01', 10, 0, 10],
         ['STAGE-IN-01', -2, 2, 0],
-        ['DEFECT-01', 2, 8, 10],
+        ['DEFECT-01', 2, 0, 2],
       ]),
     )
     expect(new Set(putawayLogs.map((l) => l.actionId)).size).toBe(2)
@@ -193,9 +216,9 @@ describe('入库主链数据走查', () => {
         b.record.customerId === OWNER &&
         b.record.skuCode === 'CABLE-01' &&
         b.record.locationCode === 'A-01-01' &&
-        b.record.onHandQty === 132,
+        !b.record.containerId,
     )
-    expect(balanceRows).toHaveLength(1)
+    expect(balanceRows.reduce((n, b) => n + b.record.onHandQty, 0)).toBe(132)
     const looseRows = s.inventory.filter(
       (r) =>
         r.warehouseCode === WH &&
@@ -206,8 +229,10 @@ describe('入库主链数据走查', () => {
         !r.containerId &&
         r.onHandQty > 0,
     )
-    expect(looseRows).toHaveLength(1)
-    expect(putawayLogs.find((l) => l.locationCode === 'A-01-01')?.inventoryId).toBe(looseRows[0].id)
+    expect(looseRows.length).toBeGreaterThanOrEqual(1)
+    expect(looseRows.some((r) => r.id === putawayLogs.find((l) => l.locationCode === 'A-01-01')?.inventoryId)).toBe(
+      true,
+    )
 
     expect(negativeInventoryIssue(s)).toBeUndefined()
     const container = s.containers.find((c) => c.containerNo === 'BOX-WALK-01')!
@@ -266,11 +291,17 @@ describe('入库主链数据走查', () => {
     expect(receipt.ok, !receipt.ok ? receipt.errorKey : '').toBe(true)
     s = apply(s, receipt.patch)
 
+    const receiptLines = s.receiptRecords.find((r) => r.inboundNo === 'IB-WALK-0001')!.lines
+    expect(receiptLines.map((l) => l.wmsBatchNo)).toHaveLength(2)
+    expect(new Set(receiptLines.map((l) => l.wmsBatchNo)).size).toBe(2)
+    expect(receiptLines.map((l) => l.batchNo)).toEqual(['LOT-A', 'LOT-B'])
+
     const putaway = s.putawayOrders.find((p) => p.sourceNo === 'IB-WALK-0001')!
     expect(putaway.planLines.map((l) => [l.batchNo, l.planQty])).toEqual([
       ['LOT-A', 10],
       ['LOT-B', 5],
     ])
+    expect(putaway.planLines.map((l) => l.wmsBatchNo)).toEqual(receiptLines.map((l) => l.wmsBatchNo))
     expect(putaway.planLines.map((l) => [l.batchNo, l.productionDate, l.expiryDate])).toEqual([
       ['LOT-A', '2026-10-01', '2027-10-01'],
       ['LOT-B', '2026-12-01', '2027-12-01'],
@@ -378,7 +409,17 @@ describe('入库主链数据走查', () => {
     const submitted = applySubmitPutawayOrder(s, { putawayNo: putaway.putawayNo, operator: 'tester' })
     expect(submitted.ok, !submitted.ok ? submitted.errorKey : '').toBe(true)
     s = apply(s, submitted.patch)
-    expect(stock(s, 'SN-DEMO-01', snLocation, 'GOOD')?.onHandQty).toBe(snBefore + 3)
+    const snAfter = s.inventory
+      .filter(
+        (r) =>
+          r.warehouseCode === WH &&
+          r.customerId === OWNER &&
+          r.skuCode === 'SN-DEMO-01' &&
+          r.locationCode === snLocation &&
+          r.qualityType === 'GOOD',
+      )
+      .reduce((n, r) => n + r.onHandQty, 0)
+    expect(snAfter).toBe(snBefore + 3)
     expect(
       warehouseSerialStocks(s).filter(
         (r) => r.customerId === OWNER && r.skuCode === 'SN-DEMO-01' && newSerials.includes(r.serialNo),

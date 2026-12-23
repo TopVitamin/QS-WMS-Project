@@ -95,12 +95,14 @@ export function validateWarehouseMasterForm(
 
 export const WAREHOUSE_TIMEZONE_OPTIONS = [
   'Asia/Hong_Kong',
+  'Asia/Shanghai',
   'America/Los_Angeles',
   'America/New_York',
   'Europe/Berlin',
 ] as const
 
 export const WAREHOUSE_COUNTRY_OPTIONS = [
+  { value: 'CN', labelKey: 'masterWarehouse.country.CN' },
   { value: 'HK', labelKey: 'masterWarehouse.country.HK' },
   { value: 'US', labelKey: 'masterWarehouse.country.US' },
   { value: 'DE', labelKey: 'masterWarehouse.country.DE' },
@@ -111,6 +113,7 @@ export function createEmptyWarehouseForm(): WarehouseMaster {
   return {
     code: '',
     name: '',
+    kind: 'OVERSEAS',
     timezone: WAREHOUSE_TIMEZONE_OPTIONS[0],
     currency: 'USD',
     status: 'ENABLED',

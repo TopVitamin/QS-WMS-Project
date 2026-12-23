@@ -1,5 +1,7 @@
-import { useRef, type KeyboardEvent } from 'react'
+import { useContext, useRef, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ToolbarSlotRegisterContext } from '@/lib/table-toolbar-slot'
+import { cn } from '@/lib/utils'
 import { tabBarClass, tabCountClass, tabItemClass } from '@/lib/tab-styles'
 
 export interface StatusTabItem<T extends string> {
@@ -22,6 +24,7 @@ export function StatusTabs<T extends string>({
   label?: string
 }) {
   const { t } = useTranslation()
+  const registerSlot = useContext(ToolbarSlotRegisterContext)
   const refs = useRef<Array<HTMLButtonElement | null>>([])
 
   const selectAt = (index: number) => {
@@ -46,28 +49,35 @@ export function StatusTabs<T extends string>({
   }
 
   return (
-    <div role="tablist" aria-label={label ?? t('common.statusTabs')} className={tabBarClass}>
-      {items.map((item, index) => {
-        const active = item.value === value
-        return (
-          <button
-            key={item.value}
-            ref={(node) => {
-              refs.current[index] = node
-            }}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            tabIndex={active ? 0 : -1}
-            onClick={() => onChange(item.value)}
-            onKeyDown={(event) => onKeyDown(event, index)}
-            className={tabItemClass(active)}
-          >
-            {item.label}
-            {item.count !== undefined && <span className={tabCountClass(active)}>{item.count}</span>}
-          </button>
-        )
-      })}
+    <div className={cn(tabBarClass, 'justify-between gap-3 overflow-visible pr-2')}>
+      <div
+        role="tablist"
+        aria-label={label ?? t('common.statusTabs')}
+        className="-mb-px flex min-w-0 items-center gap-1 overflow-x-auto overflow-y-hidden"
+      >
+        {items.map((item, index) => {
+          const active = item.value === value
+          return (
+            <button
+              key={item.value}
+              ref={(node) => {
+                refs.current[index] = node
+              }}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              tabIndex={active ? 0 : -1}
+              onClick={() => onChange(item.value)}
+              onKeyDown={(event) => onKeyDown(event, index)}
+              className={tabItemClass(active)}
+            >
+              {item.label}
+              {item.count !== undefined && <span className={tabCountClass(active)}>{item.count}</span>}
+            </button>
+          )
+        })}
+      </div>
+      {registerSlot && <div ref={registerSlot} className="flex shrink-0 items-center gap-2" />}
     </div>
   )
 }

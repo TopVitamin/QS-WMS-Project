@@ -1,133 +1,146 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createDataColumns } from '@/components/biz/data-table'
-import { BizCode, Empty, Num } from '@/components/biz/display'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import type { VerifyRow as StationRow } from '@/lib/outbound-verify'
-import type { Sku } from '@/types/wms'
-import { X } from 'lucide-react'
+import { Num } from '@/components/biz/display'
+import { WorkbenchProductName } from '@/components/biz/workbench'
+import { cn } from '@/lib/utils'
 
-/** 普通商品「本次」数量：回车或失焦提交；被拒时回到原值 */
-function QtyCell({
-  row,
-  onCommit,
-  onDone,
+/**
+ * 复核明细的展示行：按 SKU 汇总（同一 SKU 多批次/多库位的实拣归属合成一行）。
+ * 已复核含当前箱已扫；待复核＝还没复核也没扫进当前箱的件数。
+ */
+export interface VerifySkuRow {
+  skuCode: string
+  /** 本货主启用条码，主条码在前 */
+  barcodes: string[]
+  name?: string
+  verified: number
+  remaining: number
+}
+
+const pickClass =
+  'cursor-pointer rounded-sm text-left underline-offset-4 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary'
+
+/**
+ * 条码大字在上、SKU 小字在下；点条码或 SKU 等同把它填进商品条码框（回车即复核一件），省去手输。
+ * 多个条码时主条码大字，其余小字。
+ */
+export function PickableProductCode({
+  barcodes,
+  sku,
+  onPick,
 }: {
-  row: StationRow
-  onCommit: (row: StationRow, qty: number) => boolean
-  onDone: () => void
+  barcodes: string[]
+  sku: string
+  onPick?: (code: string) => void
 }) {
   const { t } = useTranslation()
-  const [draft, setDraft] = useState<string | null>(null)
-  const commit = () => {
-    if (draft === null) return
-    const qty = draft.trim() === '' ? 0 : Number(draft)
-    setDraft(null)
-    if (qty !== row.qty) onCommit(row, qty)
+  const [main, ...others] = barcodes.length ? barcodes : [sku]
+  const pick = (code: string) => (event: React.MouseEvent) => {
+    event.stopPropagation()
+    onPick?.(code)
   }
+  const title = onPick ? t('outbound.ui.stationPickHint') : undefined
   return (
-    <Input
-      className="ml-auto h-10 w-24 text-right text-lg font-semibold tabular-nums"
-      inputMode="numeric"
-      aria-label={t('outbound.ui.stationThisTime')}
-      value={draft ?? (row.qty ? String(row.qty) : '')}
-      onClick={(e) => e.stopPropagation()}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          commit()
-          onDone()
-        }
-      }}
-    />
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <button
+        type="button"
+        title={title}
+        disabled={!onPick}
+        className={cn('text-xl leading-tight font-semibold tabular-nums [overflow-wrap:anywhere]', onPick && pickClass)}
+        onClick={pick(main)}
+      >
+        {main}
+      </button>
+      {others.length > 0 && (
+        <span className="flex flex-wrap gap-x-2 text-sm text-muted-foreground tabular-nums">
+          {others.map((code) => (
+            <button
+              key={code}
+              type="button"
+              title={title}
+              disabled={!onPick}
+              className={cn(onPick && pickClass)}
+              onClick={pick(code)}
+            >
+              {code}
+            </button>
+          ))}
+        </span>
+      )}
+      {barcodes.length > 0 && (
+        <button
+          type="button"
+          title={title}
+          disabled={!onPick}
+          className={cn('text-base leading-snug text-muted-foreground tabular-nums', onPick && pickClass)}
+          onClick={pick(sku)}
+        >
+          {sku}
+        </button>
+      )}
+    </div>
   )
 }
 
-/** 复核工作台的逐行录入列；拆出页面组件，列定义和数量输入一起维护 */
-export function useVerifyRowColumns({
-  sku,
-  changeQty,
-  setLine,
-  refocusScan,
-}: {
-  sku: (code: string) => Sku | undefined
-  changeQty: (row: StationRow, qty: number) => boolean
-  setLine: (id: string, qty: number, serialNos: string[]) => void
-  refocusScan: () => void
-}) {
+/** 按单复核明细表：条码大字在前、SKU 小字、名称单列；数量只留已复核、待复核 */
+export function useVerifyRowColumns(onPick?: (code: string) => void) {
   const { t } = useTranslation()
   return useMemo(() => {
-    const col = createDataColumns<StationRow>()
+    const col = createDataColumns<VerifySkuRow>()
     return col.columns([
       col.accessor('skuCode', {
-        header: t('outbound.ui.sku'),
+        header: t('outbound.ui.stationBarcodeSku'),
+        enableHiding: false,
         meta: { pin: 'left' },
         cell: ({ row }) => (
-          <div className="flex min-w-0 flex-col">
-            <BizCode className="text-base font-semibold">{row.original.skuCode}</BizCode>
-            <span className="truncate text-sm text-muted-foreground">
-              {[sku(row.original.skuCode)?.name, sku(row.original.skuCode)?.barcode].filter(Boolean).join(' · ')}
-            </span>
-          </div>
+          <PickableProductCode
+            barcodes={row.original.barcodes}
+            sku={row.original.skuCode}
+            onPick={row.original.remaining > 0 ? onPick : undefined}
+          />
         ),
       }),
-      col.accessor('batchNo', {
-        header: t('outbound.ui.batch'),
-        cell: ({ getValue }) => (getValue() ? <BizCode className="text-base">{getValue()}</BizCode> : <Empty />),
-      }),
-      col.accessor('remaining', {
-        header: t('outbound.ui.stationToVerify'),
-        meta: { align: 'right' },
-        cell: ({ getValue }) => <Num value={getValue()} className="text-lg font-semibold" />,
-      }),
-      col.accessor('qty', {
-        header: t('outbound.ui.stationThisTime'),
-        meta: { align: 'right' },
-        cell: ({ row }) =>
-          row.original.sn ? (
-            <Num value={row.original.qty} className="text-lg font-semibold" />
-          ) : (
-            <QtyCell row={row.original} onCommit={changeQty} onDone={refocusScan} />
-          ),
-      }),
-      col.accessor((r) => r.serialNos.join(', '), {
-        id: 'serials',
-        header: t('outbound.ui.serial'),
-        cell: ({ row }) =>
-          row.original.sn ? (
-            row.original.serialNos.length ? (
-              <span className="text-base">{row.original.serialNos.join(', ')}</span>
-            ) : (
-              <span className="text-sm text-muted-foreground">{t('outbound.ui.stationScanSnHint')}</span>
-            )
-          ) : (
-            <Empty />
-          ),
+      col.accessor('name', {
+        header: t('outbound.ui.stationProductName'),
+        cell: ({ getValue }) => <WorkbenchProductName name={getValue()} />,
       }),
       col.display({
-        id: 'actions',
-        header: t('common.actions'),
-        meta: { pin: 'right' },
-        cell: ({ row }) =>
-          row.original.qty > 0 ? (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t('outbound.ui.stationClearLine')}
-              title={t('outbound.ui.stationClearLine')}
-              className="text-muted-foreground hover:text-destructive"
-              onClick={(e) => {
-                e.stopPropagation()
-                setLine(row.original.id, 0, [])
-                refocusScan()
-              }}
+        id: 'status',
+        header: t('common.status'),
+        cell: ({ row }) => {
+          const { verified, remaining } = row.original
+          return (
+            <span
+              className={cn(
+                'text-base font-medium',
+                remaining === 0 ? 'text-success-text' : verified > 0 ? 'text-warning-text' : 'text-muted-foreground',
+              )}
             >
-              <X />
-            </Button>
-          ) : null,
+              {remaining === 0
+                ? t('outbound.ui.stationStatusDone')
+                : verified > 0
+                  ? t('outbound.ui.stationStatusInProgress')
+                  : t('outbound.ui.stationStatusPending')}
+            </span>
+          )
+        },
+      }),
+      col.display({
+        id: 'progress',
+        header: t('outbound.ui.stationVerifiedToVerify'),
+        meta: { align: 'right' },
+        cell: ({ row }) => (
+          <span className="text-xl font-semibold whitespace-nowrap tabular-nums">
+            <Num value={row.original.verified} />
+            <span className="mx-1 text-muted-foreground">/</span>
+            <Num
+              value={row.original.remaining}
+              className={row.original.remaining > 0 ? 'text-warning-text' : 'text-muted-foreground'}
+            />
+          </span>
+        ),
       }),
     ])
-  }, [changeQty, refocusScan, setLine, sku, t])
+  }, [onPick, t])
 }

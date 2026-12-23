@@ -4,11 +4,15 @@ import { Link, useNavigate } from 'react-router'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailSheet } from '@/components/biz/detail-sheet'
 import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
+import { StagedFor } from '@/components/biz/doc-cells'
 import { DetailTitle, Section } from '@/components/biz/page-container'
 import { TagLabel } from '@/components/biz/status-badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { expiryLevelMeta, inventoryTagMeta, qualityMeta } from '@/config/status'
+import { useStagedSince, useStockOrigin } from '@/hooks/use-doc-insight'
+import { useNow } from '@/hooks/use-now'
+import { stockAgeDays } from '@/lib/stock-insight'
 import type { BalanceRow, SkuStockRow } from '@/lib/inventory-derive'
 import { ledgerNumbers } from '@/lib/inventory-ledger'
 import { containerIdOf } from '@/lib/container-id'
@@ -32,6 +36,9 @@ export function StockBalanceSheet({
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const nowMs = useNow(60_000).getTime()
+  const originOf = useStockOrigin()
+  const stagedSince = useStagedSince()
   const { sku, customerCode, customerName } = useLookups()
   const logs = useDb((s) => s.inventoryLogs)
   const containers = useDb((s) => s.containers)
@@ -50,6 +57,7 @@ export function StockBalanceSheet({
     )
 
   const r = row.record
+  const origin = originOf(r.wmsBatchNo)
   const container = containers.find((c) => containerIdOf(c.warehouseCode, c.containerNo) === r.containerId)
   const expiryConversion =
     r.qualityType === 'DEFECTIVE' && row.expiry === 'EXPIRED'
@@ -117,14 +125,24 @@ export function StockBalanceSheet({
             <CodeName code={customerCode(r.customerId)} name={customerName(r.customerId)} />
           </DescriptionItem>
           <DescriptionItem label={t('inventory.sku')}>
-            <CodeName code={r.skuCode} name={sku(r.skuCode)?.name} />
+            <CodeName code={r.skuCode} name={sku(r.skuCode, r.customerId)?.name} />
+          </DescriptionItem>
+          <DescriptionItem label={t('masterSku.primaryBarcode')}>
+            {sku(r.skuCode, r.customerId)?.barcode ? (
+              <BizCode>{sku(r.skuCode, r.customerId)?.barcode}</BizCode>
+            ) : (
+              <Empty />
+            )}
           </DescriptionItem>
           <DescriptionItem label={t('inventory.location')}>
             <LocationCode code={r.locationCode} usage={row.usage} />
           </DescriptionItem>
           <DescriptionItem label={t('inventory.containerNo')}>
             {container ? (
-              <Link className="text-primary underline-offset-4 hover:underline" to={`/wms/master/containers/${encodeURIComponent(container.containerNo)}?wh=${encodeURIComponent(container.warehouseCode)}`}>
+              <Link
+                className="text-primary underline-offset-4 hover:underline"
+                to={`/wms/master/containers/${encodeURIComponent(container.containerNo)}?wh=${encodeURIComponent(container.warehouseCode)}`}
+              >
                 <BizCode>{container.containerNo}</BizCode>
               </Link>
             ) : (
@@ -137,12 +155,36 @@ export function StockBalanceSheet({
         </Descriptions>
       </Section>
       <Section title={t('inventory.stock.batchExpiry')}>
-        <Descriptions columns={3}>
+        <Descriptions columns={4}>
+          <DescriptionItem label={t('inventory.wmsBatchNo')}>{r.wmsBatchNo || <Empty />}</DescriptionItem>
           <DescriptionItem label={t('inventory.batchNo')}>{r.batchNo || <Empty />}</DescriptionItem>
           <DescriptionItem label={t('inventory.productionDate')}>{r.productionDate || <Empty />}</DescriptionItem>
           <DescriptionItem label={t('inventory.expiryDate')}>{r.expiryDate || <Empty />}</DescriptionItem>
           <DescriptionItem label={t('inventory.expiry')}>
             {row.expiry ? <TagLabel meta={expiryLevelMeta[row.expiry]} /> : <Empty />}
+          </DescriptionItem>
+        </Descriptions>
+      </Section>
+      <Section title={t('insight.sectionStockOrigin')}>
+        <Descriptions columns={4}>
+          <DescriptionItem label={t('insight.supplier')}>
+            {origin?.supply ? (
+              <CodeName code={origin.supply.supplierCode} name={origin.supply.supplierName} />
+            ) : (
+              <Empty />
+            )}
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.purchaseNo')}>
+            {origin?.supply ? <BizCode>{origin.supply.purchaseNo}</BizCode> : <Empty />}
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.sourceInbound')}>
+            {origin ? <DocLink no={origin.inboundNo} /> : <Empty />}
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.stockAge')}>
+            {t('insight.days', { count: stockAgeDays(r.firstInboundAt, nowMs) ?? 0 })}
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.stagedFor')}>
+            <StagedFor since={stagedSince(r)} />
           </DescriptionItem>
         </Descriptions>
       </Section>

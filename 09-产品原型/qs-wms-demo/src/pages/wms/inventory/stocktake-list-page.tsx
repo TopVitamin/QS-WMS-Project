@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DateRangePickerField } from '@/components/biz/date-range-picker-field'
 import { DateTime, DocNo, Num } from '@/components/biz/display'
+import { ListCell } from '@/components/biz/doc-cells'
 import { FilterBar, FilterItem } from '@/components/biz/filter-bar'
 import { OptionSelect } from '@/components/biz/option-select'
 import { PageContainer, Panel } from '@/components/biz/page-container'
@@ -36,7 +37,7 @@ export function StocktakeListPage() {
   const warehouseCode = useSettings((s) => s.warehouseCode)
   const zones = useDb((s) => s.zoneMasters)
   const counts = useDb((s) => s.inventoryCounts)
-  const { sku } = useLookups()
+  const { sku, customerCode } = useLookups()
   const list = useUrlListState(emptyStocktakeFilters, STATUSES)
   const { draft, setDraft, filters, listSearch } = list
   const [creating, setCreating] = useState(false)
@@ -90,6 +91,38 @@ export function StocktakeListPage() {
         header: t('inventory.stocktake.source'),
         cell: ({ getValue }) => <TagLabel meta={stocktakeSourceMeta[getValue()]} />,
       }),
+      col.display({
+        id: 'owners',
+        header: t('inventory.owner'),
+        cell: ({ row }) => <ListCell values={[...new Set(row.original.skus.map((k) => customerCode(k.customerId)))]} />,
+      }),
+      col.display({
+        id: 'goods',
+        header: t('common.product'),
+        cell: ({ row }) => <ListCell values={[...new Set(row.original.skus.map((k) => k.skuCode))]} />,
+      }),
+      col.accessor((c) => new Set(c.lines.map((l) => l.locationCode)).size, {
+        id: 'locationCount',
+        header: t('insight.locationCount'),
+        meta: { align: 'right' },
+        cell: ({ getValue }) => <Num value={getValue()} />,
+      }),
+      col.display({
+        id: 'containers',
+        header: t('inventory.containerNo'),
+        cell: ({ row }) => (
+          <ListCell
+            values={[
+              ...new Set(
+                row.original.lines.flatMap((l) => {
+                  const id = l.containerId ?? row.original.containerId
+                  return id ? [id.split('::')[1]] : []
+                }),
+              ),
+            ]}
+          />
+        ),
+      }),
       count('skuCount', t('inventory.stocktake.skuCount')),
       count('lineCount', t('inventory.stocktake.lineCount')),
       count('diffCount', t('inventory.stocktake.diffCount')),
@@ -133,7 +166,7 @@ export function StocktakeListPage() {
         cell: ({ getValue }) => <DateTime value={getValue()} />,
       }),
     ])
-  }, [listSearch, navigate, t])
+  }, [customerCode, listSearch, navigate, t])
 
   return (
     <PageContainer

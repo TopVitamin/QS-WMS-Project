@@ -13,7 +13,7 @@ import {
   type WarehouseMasterFormErrors,
 } from '@/lib/warehouse-master'
 import { useDb } from '@/mock/db'
-import type { CurrencyCode, UnitSystem, WarehouseMaster, WarehouseReceiptMethod } from '@/types/wms'
+import type { CurrencyCode, UnitSystem, WarehouseKind, WarehouseMaster, WarehouseReceiptMethod } from '@/types/wms'
 
 const CURRENCIES: CurrencyCode[] = ['HKD', 'USD', 'EUR', 'GBP', 'JPY', 'CNY']
 
@@ -55,6 +55,16 @@ export function WarehouseFormFields({ mode, form, setForm, errors, fieldError }:
               placeholder={t('masterWarehouse.namePlaceholder')}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               aria-invalid={!!errors.name}
+            />
+          </FormField>
+          <FormField label={t('masterWarehouse.kind')} required hint={t('masterWarehouse.kindHint')}>
+            <OptionSelect
+              value={form.kind}
+              onValueChange={(v) => setForm({ ...form, kind: v as WarehouseKind })}
+              options={(['DOMESTIC', 'OVERSEAS'] as const).map((v) => ({
+                value: v,
+                label: t(`masterWarehouse.kindOption.${v}`),
+              }))}
             />
           </FormField>
           <FormField label={t('masterWarehouse.timezone')} required error={fieldError('timezone')}>

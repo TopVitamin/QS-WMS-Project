@@ -1,3 +1,4 @@
+import { nowIso } from '@/lib/clock'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormField, FormGrid } from '@/components/biz/form-field'
@@ -18,6 +19,7 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
 import { Num } from '@/components/biz/display'
+import { ProductCell } from '@/components/biz/product-cell'
 import { localInputToUtc, toLocalInput } from '@/lib/format'
 import { activeAssignments, shipCheck, type ShipProblem } from '@/lib/outbound-derive'
 import { codeNameText } from '@/lib/typography'
@@ -79,7 +81,7 @@ function useHandoverDraft(order: OutboundOrder) {
     channelCode: order.channelCode ?? '',
     credential: '',
     containerQty: String(containers || 1),
-    localTime: toLocalInput(new Date().toISOString(), tz),
+    localTime: toLocalInput(nowIso(), tz),
     remark: '',
     attachments: [],
   }))
@@ -171,7 +173,9 @@ function handoverErrors(d: HandoverDraft, t: Translate) {
   return {
     party: d.party.trim() ? undefined : t('outbound.ui.required', { field: t('outbound.ui.party') }),
     containerQty:
-      Number.isInteger(qty) && qty > 0 ? undefined : t('outbound.ui.positiveInt', { field: t('outbound.ui.containerQty') }),
+      Number.isInteger(qty) && qty > 0
+        ? undefined
+        : t('outbound.ui.positiveInt', { field: t('outbound.ui.containerQty') }),
     localTime: d.localTime ? undefined : t('outbound.ui.required', { field: t('outbound.ui.handoverTime') }),
   }
 }
@@ -249,40 +253,50 @@ export function ShipDialog({ order, onClose }: { order: OutboundOrder; onClose: 
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
           <section className="rounded-lg border">
-            <div className="border-b px-3 py-2 text-xs font-medium text-muted-foreground">{t('outbound.ui.shipCheck')}</div>
+            <div className="border-b px-3 py-2 text-xs font-medium text-muted-foreground">
+              {t('outbound.ui.shipCheck')}
+            </div>
             <ul className="divide-y text-sm">
-              {check.lines.map((l) => (
-                <li key={l.lineNo} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2">
-                  <span className="min-w-28 font-medium">{l.skuCode}</span>
-                  <span className="text-muted-foreground">
-                    {t('outbound.ui.demand')} <Num value={l.demand} />
-                  </span>
-                  <span className="text-muted-foreground">
-                    {t('outbound.ui.picked')} <Num value={l.picked} />
-                  </span>
-                  <span className="text-muted-foreground">
-                    {t('outbound.ui.verified')} <Num value={l.verified} />
-                  </span>
-                  <span>
-                    {t('outbound.ui.shipped')} <Num value={l.shipQty} />
-                  </span>
-                  <span>
-                    {t('outbound.ui.unshipped')} <Num value={l.unshipped} />
-                  </span>
-                  <span
-                    className={cn(
-                      'ml-auto text-xs',
-                      l.problem ? 'text-destructive' : l.unshipped > 0 ? 'text-warning-text' : 'text-success-text',
-                    )}
-                  >
-                    {l.problem
-                      ? problemText(l.problem, t)
-                      : l.unshipped > 0
-                        ? t('outbound.ui.shipShortAllowed')
-                        : t('outbound.ui.shipOk')}
-                  </span>
-                </li>
-              ))}
+              {check.lines.map((l) => {
+                const master = skuMasters.find((m) => m.customerId === order.customerId && m.code === l.skuCode)
+                return (
+                  <li key={l.lineNo} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2">
+                    <ProductCell
+                      code={l.skuCode}
+                      barcode={master?.primaryBarcode}
+                      name={master?.name}
+                      className="min-w-40"
+                    />
+                    <span className="text-muted-foreground">
+                      {t('outbound.ui.demand')} <Num value={l.demand} />
+                    </span>
+                    <span className="text-muted-foreground">
+                      {t('outbound.ui.picked')} <Num value={l.picked} />
+                    </span>
+                    <span className="text-muted-foreground">
+                      {t('outbound.ui.verified')} <Num value={l.verified} />
+                    </span>
+                    <span>
+                      {t('outbound.ui.shipped')} <Num value={l.shipQty} />
+                    </span>
+                    <span>
+                      {t('outbound.ui.unshipped')} <Num value={l.unshipped} />
+                    </span>
+                    <span
+                      className={cn(
+                        'ml-auto text-xs',
+                        l.problem ? 'text-destructive' : l.unshipped > 0 ? 'text-warning-text' : 'text-success-text',
+                      )}
+                    >
+                      {l.problem
+                        ? problemText(l.problem, t)
+                        : l.unshipped > 0
+                          ? t('outbound.ui.shipShortAllowed')
+                          : t('outbound.ui.shipOk')}
+                    </span>
+                  </li>
+                )
+              })}
             </ul>
             {check.orderProblem && (
               <p className="border-t px-3 py-2 text-xs text-destructive">{problemText(check.orderProblem, t)}</p>
@@ -325,7 +339,9 @@ export function HandoverDialog({ order, onClose }: { order: OutboundOrder; onClo
       setShowErrors(true)
       return
     }
-    const r = run({ type: 'HANDOVER', no: order.no, ...toHandoverInput(draft, tz) }, () => t('outbound.ui.toastHandover'))
+    const r = run({ type: 'HANDOVER', no: order.no, ...toHandoverInput(draft, tz) }, () =>
+      t('outbound.ui.toastHandover'),
+    )
     if (r) onClose()
   }
   return (
@@ -359,15 +375,18 @@ export function UnpickDialog({ order, onClose }: { order: OutboundOrder; onClose
   const [serials, setSerials] = useState('')
   const [showErrors, setShowErrors] = useState(false)
   const current = assignments.find((a) => a.id === assignmentId)
-  const snEnabled = !!current && !!skuMasters.find((m) => m.customerId === order.customerId && m.code === current.line.skuCode)?.snEnabled
+  const snEnabled =
+    !!current &&
+    !!skuMasters.find((m) => m.customerId === order.customerId && m.code === current.line.skuCode)?.snEnabled
   const n = Number(qty)
   const errors = {
     assignment: current ? undefined : t('outbound.ui.required', { field: t('outbound.ui.assignments') }),
-    qty: !Number.isInteger(n) || n <= 0
-      ? t('outbound.ui.positiveInt', { field: t('outbound.ui.unpickQty') })
-      : current && n > current.activeQty
-        ? t('outbound.ui.overMax', { field: t('outbound.ui.unpickQty'), count: current.activeQty })
-        : undefined,
+    qty:
+      !Number.isInteger(n) || n <= 0
+        ? t('outbound.ui.positiveInt', { field: t('outbound.ui.unpickQty') })
+        : current && n > current.activeQty
+          ? t('outbound.ui.overMax', { field: t('outbound.ui.unpickQty'), count: current.activeQty })
+          : undefined,
     serial: snEnabled && parseSerials(serials).length !== n ? t('outbound.ui.serialCount') : undefined,
   }
   const submit = () => {
@@ -388,14 +407,25 @@ export function UnpickDialog({ order, onClose }: { order: OutboundOrder; onClose
           <DialogTitle>{t('outbound.ui.unpickTitle', { no: order.no })}</DialogTitle>
         </DialogHeader>
         <FormGrid columns={2}>
-          <FormField label={t('outbound.ui.assignments')} required span="full" error={showErrors ? errors.assignment : undefined}>
+          <FormField
+            label={t('outbound.ui.assignments')}
+            required
+            span="full"
+            error={showErrors ? errors.assignment : undefined}
+          >
             <OptionSelect
               value={assignmentId || undefined}
               placeholder={t('common.selectPlaceholder')}
               onValueChange={setAssignmentId}
               options={assignments.map((a) => ({
                 value: a.id,
-                label: [a.line.skuCode, a.line.batchNo, a.line.locationCode, `${t('outbound.ui.activeQty')} ${a.activeQty}`]
+                label: [
+                  a.line.skuCode,
+                  skuMasters.find((m) => m.customerId === order.customerId && m.code === a.line.skuCode)?.name,
+                  a.line.batchNo,
+                  a.line.locationCode,
+                  `${t('outbound.ui.activeQty')} ${a.activeQty}`,
+                ]
                   .filter(Boolean)
                   .join(' · '),
               }))}
@@ -409,7 +439,10 @@ export function UnpickDialog({ order, onClose }: { order: OutboundOrder; onClose
             <Choice
               value={reason}
               onChange={setReason}
-              options={(['MISSING', 'DAMAGED'] as const).map((v) => ({ value: v, label: t(`outbound.unpickReasons.${v}`) }))}
+              options={(['MISSING', 'DAMAGED'] as const).map((v) => ({
+                value: v,
+                label: t(`outbound.unpickReasons.${v}`),
+              }))}
             />
           </FormField>
           <FormField
@@ -421,7 +454,12 @@ export function UnpickDialog({ order, onClose }: { order: OutboundOrder; onClose
             <Input type="number" min={1} step={1} value={qty} onChange={(e) => setQty(e.target.value)} />
           </FormField>
           {snEnabled && (
-            <FormField label={t('outbound.ui.serial')} required span="full" error={showErrors ? errors.serial : undefined}>
+            <FormField
+              label={t('outbound.ui.serial')}
+              required
+              span="full"
+              error={showErrors ? errors.serial : undefined}
+            >
               <Textarea
                 rows={3}
                 value={serials}
@@ -447,21 +485,32 @@ export function PackInfoDialog({ verificationNo, onClose }: { verificationNo: st
   const { t } = useTranslation()
   const run = useOutboundRun()
   const v = useDb((s) => s.outboundVerifications.find((x) => x.no === verificationNo))
-  const [containerNo, setContainerNo] = useState(v?.containerNo || `PKG-${verificationNo}`)
+  const [containerNo, setContainerNo] = useState(
+    v?.containerNo || (v?.orderNo ? `${v.orderNo}-01` : `PKG-${verificationNo}`),
+  )
   const [weight, setWeight] = useState(String(v?.weightKg ?? ''))
   const [showErrors, setShowErrors] = useState(false)
   const w = Number(weight)
   const errors = {
     containerNo: containerNo.trim() ? undefined : t('outbound.ui.required', { field: t('outbound.ui.packNo') }),
-    weight: Number.isFinite(w) && w > 0 ? undefined : t('outbound.ui.positiveInt', { field: t('outbound.ui.weight') }),
+    weight:
+      !weight.trim() || (Number.isFinite(w) && w > 0)
+        ? undefined
+        : t('outbound.ui.positiveInt', { field: t('outbound.ui.weight') }),
   }
   const submit = () => {
     if (Object.values(errors).some(Boolean)) {
       setShowErrors(true)
       return
     }
-    const r = run({ type: 'PACK_VERIFY', no: verificationNo, containerNo: containerNo.trim(), weightKg: w }, () =>
-      t('outbound.ui.toastPacked'),
+    const r = run(
+      {
+        type: 'PACK_VERIFY',
+        no: verificationNo,
+        containerNo: containerNo.trim(),
+        weightKg: weight.trim() ? w : undefined,
+      },
+      () => t('outbound.ui.toastPacked'),
     )
     if (r) onClose()
   }
@@ -474,9 +523,13 @@ export function PackInfoDialog({ verificationNo, onClose }: { verificationNo: st
         </DialogHeader>
         <FormGrid columns={2}>
           <FormField label={t('outbound.ui.packNo')} required error={showErrors ? errors.containerNo : undefined}>
-            <Input value={containerNo} onChange={(e) => setContainerNo(e.target.value)} placeholder={t('common.inputPlaceholder')} />
+            <Input
+              value={containerNo}
+              onChange={(e) => setContainerNo(e.target.value)}
+              placeholder={t('common.inputPlaceholder')}
+            />
           </FormField>
-          <FormField label={t('outbound.ui.weight')} required error={showErrors ? errors.weight : undefined}>
+          <FormField label={t('outbound.ui.weight')} error={showErrors ? errors.weight : undefined}>
             <Input type="number" min={0.01} step={0.01} value={weight} onChange={(e) => setWeight(e.target.value)} />
           </FormField>
         </FormGrid>

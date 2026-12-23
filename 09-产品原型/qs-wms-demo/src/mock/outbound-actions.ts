@@ -1,12 +1,27 @@
+import { nowIso } from '@/lib/clock'
 import { stocktakeFreezeIssue } from '@/lib/stocktake-freeze'
 import { negativeInventoryIssue } from '@/lib/inventory-constraints'
 import { serialsInWarehouse, updateSerialStocks } from '@/lib/serial-stock'
 import { nextDocNo } from '@/lib/doc-no'
-import { countingStocktake, expiryLevel, isLiveOutbound, stockKey, warehouseLocalDate } from '@/lib/inventory-derive'
+import {
+  countingStocktake,
+  expiryLevel,
+  isLiveOutbound,
+  occupiedByOtherOwner,
+  stockKey,
+  warehouseLocalDate,
+} from '@/lib/inventory-derive'
+import { batteryIssue, zoneDisabled } from '@/lib/location-policy'
+import { zoneTypeToLocationType } from '@/lib/location-master'
 import { balanceLog, pairLogs, reservedLog } from '@/lib/inventory-ledger'
 import { deriveOutboundOrderStatus } from '@/lib/outbound-derive'
-import { comparePickLocation } from '@/lib/outbound-pick-route'
-import { effectiveFbaParentNo, fbaContainerIssue, fbaPalletHasActiveChildContent, type FbaContainerIssue } from '@/lib/outbound-container'
+import { compareLocation, comparePickLocation } from '@/lib/outbound-pick-route'
+import {
+  effectiveFbaParentNo,
+  fbaContainerIssue,
+  fbaPalletHasActiveChildContent,
+  type FbaContainerIssue,
+} from '@/lib/outbound-container'
 import { bindOutboundContainers } from './container-actions'
 import type { SeedData } from './seed'
 import type { AuditRefType, InventoryLog, InventoryRecord } from '@/types/wms'
@@ -125,7 +140,7 @@ export function applyOutboundAction(
   state: SeedData,
   c: OutboundCommand,
   operator: string,
-  at = new Date().toISOString(),
+  at = nowIso(),
 ): OutboundActionResult {
   const data = Object.fromEntries(outboundDataKeys.map((k) => [k, state[k]])) as unknown as OutboundData
   const patch: Patch = structuredClone({
@@ -211,7 +226,7 @@ export function applyOutboundAction(
   }
   const loc = (warehouse: string, code: string) => {
     const m = s.locationMasters.find((l) => l.warehouseCode === warehouse && l.code === code)
-    if (m) return { type: m.zoneType, enabled: m.status === 'ENABLED', master: m }
+    if (m) return { type: zoneTypeToLocationType(m.zoneType), enabled: m.status === 'ENABLED', master: m }
     const legacy = s.locations.find((l) => l.warehouseCode === warehouse && l.code === code)
     return legacy ? { type: legacy.type, enabled: true, master: undefined } : undefined
   }
@@ -415,6 +430,49 @@ export function applyOutboundAction(
     s.outboundPickTasks.push(t)
     return t
   }
+  type ReturnGoods = Pick<InventoryRecord, 'warehouseCode' | 'customerId' | 'skuCode' | 'qualityType'>
+  /** 返库目标（返库上架单主PRD R04）：启用的存储、拣货库位放良品，不良隔离库位放不良品；一库位一货主一品质，电池品只进专区 */
+  const returnTargetIssue = (goods: ReturnGoods, location: string): string | undefined => {
+    const target = loc(goods.warehouseCode, location)
+    if (!target?.enabled || !['PICK', 'STORAGE', 'DEFECT'].includes(target.type)) return 'target'
+    if (zoneDisabled(s, goods.warehouseCode, location)) return 'target'
+    if ((target.type === 'DEFECT') !== (goods.qualityType === 'DEFECTIVE'))
+      return goods.qualityType === 'DEFECTIVE' ? 'returnDefectOnly' : 'returnGoodToDefect'
+    if (occupiedByOtherOwner(s, goods.warehouseCode, location, goods.customerId)) return 'target'
+    const mixedQuality = s.inventory.some(
+      (r) =>
+        r.warehouseCode === goods.warehouseCode &&
+        r.locationCode === location &&
+        r.onHandQty > 0 &&
+        r.qualityType !== goods.qualityType,
+    )
+    if (mixedQuality) return 'target'
+    return batteryIssue(s, goods, location) ? 'returnBattery' : undefined
+  }
+  /** 残损退拣的建议库位：优先已放本货主同商品不良品的隔离库位，再空位，再本货主其他隔离库位；全被占时给第一个，由现场改扫 */
+  const suggestDefectLocation = (goods: ReturnGoods): string => {
+    const zones = new Set(
+      s.zoneMasters.filter((z) => z.warehouseCode === goods.warehouseCode && z.status === 'ENABLED').map((z) => z.code),
+    )
+    const codes = s.locationMasters
+      .filter(
+        (l) =>
+          l.warehouseCode === goods.warehouseCode &&
+          l.zoneType === 'DEFECT_ISOLATION' &&
+          l.status === 'ENABLED' &&
+          zones.has(l.zoneCode),
+      )
+      .map((l) => l.code)
+      .sort(compareLocation)
+    const rank = (code: string) => {
+      const rows = s.inventory.filter(
+        (r) => r.warehouseCode === goods.warehouseCode && r.locationCode === code && r.onHandQty > 0,
+      )
+      return rows.some((r) => r.skuCode === goods.skuCode) ? 0 : rows.length === 0 ? 1 : 2
+    }
+    const usable = codes.filter((code) => !returnTargetIssue(goods, code)).sort((a, b) => rank(a) - rank(b))
+    return usable[0] ?? codes[0] ?? ''
+  }
   const unpick = (
     o: OutboundOrder,
     assignments: { a: PickAssignment; t: OutboundPickTask; qty: number; serialNos: string[] }[],
@@ -450,8 +508,7 @@ export function applyOutboundAction(
               const matchedSerials = enabled ? vl.serialNos.filter((sn) => serialNos.includes(sn)) : []
               const remove = enabled ? matchedSerials.length : Math.min(toInvalidate, vl.effectiveQty)
               vl.effectiveQty = Math.max(0, vl.effectiveQty - remove)
-              if (enabled && matchedSerials.length)
-                vl.serialNos = vl.serialNos.filter((sn) => !serialNos.includes(sn))
+              if (enabled && matchedSerials.length) vl.serialNos = vl.serialNos.filter((sn) => !serialNos.includes(sn))
               toInvalidate -= remove
             }),
         )
@@ -473,7 +530,10 @@ export function applyOutboundAction(
         skuCode: l.skuCode,
         stagingInventoryId,
         fromLocation: t.stagingCode,
-        suggestedLocation: l.locationCode,
+        suggestedLocation:
+          reason === 'DAMAGED' && l.qualityType === 'GOOD'
+            ? suggestDefectLocation({ ...o, skuCode: l.skuCode, qualityType: 'DEFECTIVE' })
+            : l.locationCode,
         batchNo: l.batchNo,
         qualityType: reason === 'DAMAGED' ? ('DEFECTIVE' as const) : l.qualityType,
         qty,
@@ -521,20 +581,6 @@ export function applyOutboundAction(
       operator,
     })
     return no
-  }
-  const validateReturnTarget = (
-    p: OutboundData['outboundPutbacks'][number],
-    l: OutboundData['outboundPutbacks'][number]['lines'][number],
-    location: string,
-  ) => {
-    const target = loc(p.warehouseCode, location) ?? reject('target')
-    if (!target.enabled || !['PICK', 'STORAGE', 'DEFECT'].includes(target.type)) reject('target')
-    if (target.type === 'DEFECT' && l.qualityType !== 'DEFECTIVE') reject('target')
-    const occupied = s.inventory.filter(
-      (r) => r.warehouseCode === p.warehouseCode && r.locationCode === location && r.onHandQty > 0,
-    )
-    /** 目标库位一货主一品质：同货主可多 SKU、多批次，不设混放开关 */
-    if (occupied.some((r) => r.customerId !== p.customerId || r.qualityType !== l.qualityType)) reject('target')
   }
   const message =
     c.type === 'CREATE' && c.input.source === 'OMS'
@@ -620,6 +666,7 @@ export function applyOutboundAction(
           originalInboundNo: p.originalInboundNo,
           emailBasis: p.emailBasis,
           remark: p.remark,
+          ...p.business,
           status: 'PENDING_HANDLE',
           items: [],
           specified: p.specified ?? [],
@@ -720,9 +767,7 @@ export function applyOutboundAction(
       }
       case 'WAVE': {
         // 成员顺序决定原单份额及后续实拣归属，不能依赖列表行或用户勾选顺序。
-        const orders = [...new Set(c.orderNos)]
-          .map(order)
-          .sort((a, b) => a.no.localeCompare(b.no))
+        const orders = [...new Set(c.orderNos)].map(order).sort((a, b) => a.no.localeCompare(b.no))
         if (
           orders.length < 2 ||
           orders.some(
@@ -747,6 +792,7 @@ export function applyOutboundAction(
           customerId: orders[0].customerId,
           taskNo: t.no,
           members: orders.map((o) => o.no),
+          ...(c.ruleCode ? { ruleCode: c.ruleCode } : {}),
           status: 'RELEASED',
           createdAt: at,
         })
@@ -895,7 +941,11 @@ export function applyOutboundAction(
       case 'VERIFY': {
         const o = order(c.no)
         ensureLive(o)
-        ensureNotCounting(o.warehouseCode, o.customerId, o.items.map((i) => i.skuCode))
+        ensureNotCounting(
+          o.warehouseCode,
+          o.customerId,
+          o.items.map((i) => i.skuCode),
+        )
         if (
           !c.lines.length ||
           new Set(c.lines.map((l) => l.assignmentId)).size !== c.lines.length ||
@@ -908,15 +958,28 @@ export function applyOutboundAction(
         )
           reject('fbaContainerType')
         if (o.type === 'FBA' && c.weightKg !== undefined) reject('fbaWeight')
-        if (o.type === 'WHOLESALE' && !['NONE', 'BOX', 'PALLET'].includes(c.containerType))
-          reject('verification')
+        if (o.type === 'WHOLESALE' && !['NONE', 'BOX', 'PALLET'].includes(c.containerType)) reject('verification')
         if (
           c.method === 'SORT' &&
           s.outboundVerifications.some((v) => v.orderNo === o.no && v.method === 'SORT' && !v.deleted)
         )
           reject('verification')
-        if (o.type === 'B2C' && c.method === 'PACK' && (c.containerType !== 'PACKAGE' || !c.weightKg))
-          reject('verification')
+        // B2C 一个箱子＝一个包裹；重量在称重环节采集，复核不再强制
+        if (o.type === 'B2C' && c.method === 'PACK' && c.containerType !== 'PACKAGE') reject('verification')
+        if (
+          o.type === 'B2C' &&
+          c.containerType === 'PACKAGE' &&
+          c.containerNo.trim() &&
+          s.outboundVerifications.some(
+            (v) =>
+              v.orderNo === o.no &&
+              !v.deleted &&
+              v.containerType === 'PACKAGE' &&
+              v.containerNo.trim().toUpperCase() === c.containerNo.trim().toUpperCase() &&
+              v.lines.some((l) => l.effectiveQty > 0),
+          )
+        )
+          reject('b2cPackageDuplicate', { no: c.containerNo.trim() })
         if (c.weightKg !== undefined && (!Number.isFinite(c.weightKg) || c.weightKg <= 0)) reject('quantity')
         const assignments = orderAssignments(s, o.no)
         const lines = c.lines.map((l) => {
@@ -961,10 +1024,7 @@ export function applyOutboundAction(
             ),
             c.parentContainerNo,
           )
-          if (
-            containerType === 'PALLET' &&
-            fbaPalletHasActiveChildContent(records, o.no, c.containerNo)
-          )
+          if (containerType === 'PALLET' && fbaPalletHasActiveChildContent(records, o.no, c.containerNo))
             reject('fbaMixedContent')
           s.containers = bindOutboundContainers(s.containers, {
             warehouseCode: o.warehouseCode,
@@ -988,6 +1048,7 @@ export function applyOutboundAction(
           containerType: c.containerType,
           containerNo: c.containerNo.trim(),
           parentContainerNo,
+          ...(o.type === 'B2C' && c.packMaterial?.trim() ? { packMaterial: c.packMaterial.trim() } : {}),
           weightKg: o.type === 'FBA' ? undefined : c.weightKg,
           remark: c.remark,
           trackingNo: c.containerType === 'PACKAGE' ? `MOCK-${no}` : undefined,
@@ -1006,10 +1067,7 @@ export function applyOutboundAction(
         v.lines.forEach((l) => {
           l.effectiveQty = 0
         })
-        if (
-          order(v.orderNo).type === 'FBA' &&
-          (v.containerType === 'BOX' || v.containerType === 'PALLET')
-        )
+        if (order(v.orderNo).type === 'FBA' && (v.containerType === 'BOX' || v.containerType === 'PALLET'))
           releaseUnusedFbaContainers(v)
         resultNo = v.orderNo
         break
@@ -1017,8 +1075,25 @@ export function applyOutboundAction(
       case 'PACK_VERIFY': {
         const v = s.outboundVerifications.find((v) => v.no === c.no) ?? reject('notFound')
         ensureLive(order(v.orderNo))
-        if (v.deleted || !c.containerNo.trim() || !Number.isFinite(c.weightKg) || c.weightKg <= 0)
+        if (
+          v.deleted ||
+          !c.containerNo.trim() ||
+          (c.weightKg !== undefined && (!Number.isFinite(c.weightKg) || c.weightKg <= 0))
+        )
           reject('verification')
+        if (
+          order(v.orderNo).type === 'B2C' &&
+          s.outboundVerifications.some(
+            (other) =>
+              other.no !== v.no &&
+              other.orderNo === v.orderNo &&
+              !other.deleted &&
+              other.containerType === 'PACKAGE' &&
+              other.containerNo.trim().toUpperCase() === c.containerNo.trim().toUpperCase() &&
+              other.lines.some((line) => line.effectiveQty > 0),
+          )
+        )
+          reject('b2cPackageDuplicate', { no: c.containerNo.trim() })
         v.containerType = 'PACKAGE'
         v.containerNo = c.containerNo
         v.weightKg = c.weightKg
@@ -1032,11 +1107,16 @@ export function applyOutboundAction(
         const t =
           s.outboundPickTasks.find((t) => t.assignments.some((a) => a.id === c.assignmentId && a.orderNo === o.no)) ??
           reject('notFound')
-        resultNo = unpick(
-          o,
-          [{ a: t.assignments.find((a) => a.id === c.assignmentId)!, t, qty: c.qty, serialNos: c.serialNos }],
-          c.reason,
-        )
+        const assignment = t.assignments.find((a) => a.id === c.assignmentId)!
+        const skuCode = t.lines.find((l) => l.id === assignment.lineId)!.skuCode
+        ensureNotCounting(o.warehouseCode, o.customerId, [skuCode])
+        resultNo = unpick(o, [{ a: assignment, t, qty: c.qty, serialNos: c.serialNos }], c.reason)
+        if (c.reason === 'DAMAGED' && o.type !== 'OTHER') {
+          // 残损转不良后良品变少：够用时本单预占不变；不够时差额从本单预占里释放，转为本单缺货，等补货后补占补拣。
+          const item = o.items.find((i) => i.lineNo === assignment.itemNo)!
+          const gap = -outboundAvailable(s, o.warehouseCode, o.customerId, skuCode)
+          if (gap > 0) item.reservedQty -= Math.min(gap, c.qty, item.reservedQty)
+        }
         if (o.type === 'FBA') {
           s.outboundVerifications
             .filter((verification) => verification.orderNo === o.no)
@@ -1108,7 +1188,11 @@ export function applyOutboundAction(
       case 'SHIP': {
         const o = order(c.no)
         ensureLive(o)
-        ensureNotCounting(o.warehouseCode, o.customerId, o.items.map((i) => i.skuCode))
+        ensureNotCounting(
+          o.warehouseCode,
+          o.customerId,
+          o.items.map((i) => i.skuCode),
+        )
         if (s.outboundPickTasks.some((t) => openTask(t) && taskOrderNos(t).includes(o.no))) reject('unfinished')
         const shortAllowed = o.type === 'FBA' || o.type === 'WHOLESALE'
         if (
@@ -1116,13 +1200,16 @@ export function applyOutboundAction(
           o.items.some((i) => i.verifiedQty !== i.pickedQty || (!shortAllowed && i.pickedQty !== i.demandQty))
         )
           reject('ship')
-        if (
-          o.type === 'B2C' &&
-          s.outboundVerifications
-            .filter((v) => v.orderNo === o.no && !v.deleted && v.lines.some((l) => l.effectiveQty > 0))
-            .some((v) => v.containerType !== 'PACKAGE' || !v.containerNo || !v.trackingNo || !v.weightKg)
-        )
-          reject('verification')
+        if (o.type === 'B2C') {
+          const packages = s.outboundVerifications.filter(
+            (v) => v.orderNo === o.no && !v.deleted && v.lines.some((l) => l.effectiveQty > 0),
+          )
+          if (packages.some((v) => v.containerType !== 'PACKAGE' || !v.containerNo || !v.trackingNo))
+            reject('verification')
+          const used = packages.map((v) => v.containerNo.trim().toUpperCase())
+          const duplicate = used.find((no, index) => used.indexOf(no) !== index)
+          if (duplicate) reject('b2cPackageDuplicate', { no: duplicate })
+        }
         if (o.type === 'FBA') {
           const verifications = s.outboundVerifications.filter(
             (verification) =>
@@ -1171,10 +1258,7 @@ export function applyOutboundAction(
             verification.lines.forEach((line) => {
               if (line.effectiveQty <= 0) return
               const assignment = assignments.get(line.assignmentId) ?? reject('fbaContainerContent')
-              if (
-                assignment.itemNo !== line.itemNo ||
-                assignment.line.skuCode !== line.skuCode
-              )
+              if (assignment.itemNo !== line.itemNo || assignment.line.skuCode !== line.skuCode)
                 reject('fbaContainerContent')
               const key = [
                 line.skuCode,
@@ -1255,7 +1339,10 @@ export function applyOutboundAction(
                   !verification.deleted &&
                   verification.lines.some((line) => line.effectiveQty > 0),
               )
-              .flatMap((verification) => [verification.containerNo, verification.parentContainerNo].filter(Boolean) as string[]),
+              .flatMap(
+                (verification) =>
+                  [verification.containerNo, verification.parentContainerNo].filter(Boolean) as string[],
+              ),
           )
           s.containers.forEach((container) => {
             if (
@@ -1311,7 +1398,9 @@ export function applyOutboundAction(
         const p = s.outboundPutbacks.find((p) => p.no === c.no) ?? reject('notFound')
         if (p.status === 'COMPLETED') reject('terminal')
         const l = p.lines.find((l) => l.id === c.lineId) ?? reject('notFound')
-        validateReturnTarget(p, l, c.location)
+        ensureNotCounting(p.warehouseCode, p.customerId, [l.skuCode])
+        const issue = returnTargetIssue({ ...p, skuCode: l.skuCode, qualityType: l.qualityType }, c.location)
+        if (issue) reject(issue, { location: c.location, sku: l.skuCode })
         if (!positive(c.qty) || c.qty > l.qty - l.savedQty) reject('quantity')
         // 仅校验实际逐件采集的SN；未采集时不能按清单顺序推断SN落位。
         const placed = (l.placements ?? []).flatMap((pl) => pl.serialNos)
@@ -1349,10 +1438,16 @@ export function applyOutboundAction(
         const p = s.outboundPutbacks.find((p) => p.no === c.no) ?? reject('notFound')
         if (p.status === 'COMPLETED') reject('terminal')
         if (p.lines.some((l) => l.savedQty !== l.qty || !l.targetLocation)) reject('unfinished')
+        ensureNotCounting(
+          p.warehouseCode,
+          p.customerId,
+          p.lines.map((l) => l.skuCode),
+        )
         p.lines.forEach((l) => {
           const placements = l.placements ?? [{ location: l.targetLocation!, qty: l.qty, serialNos: [] }]
           for (const actual of placements) {
-            validateReturnTarget(p, l, actual.location)
+            const issue = returnTargetIssue({ ...p, skuCode: l.skuCode, qualityType: l.qualityType }, actual.location)
+            if (issue) reject(issue, { location: actual.location, sku: l.skuCode })
             move(l.stagingInventoryId, actual.location, actual.qty, actual.serialNos, {
               type: 'RETURN',
               refNo: p.orderNo,

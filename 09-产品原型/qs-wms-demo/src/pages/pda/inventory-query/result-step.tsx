@@ -1,3 +1,4 @@
+import { nowDate } from '@/lib/clock'
 import { useEffect, useMemo, useState } from 'react'
 import { Empty } from '@/components/biz/display'
 import { TagLabel } from '@/components/biz/status-badge'
@@ -123,7 +124,7 @@ function useBalances(flow: QueryFlow) {
   const { state, warehouse } = flow
   return useMemo(
     () =>
-      deriveBalances(state, warehouse.code, new Date()).sort((a, b) =>
+      deriveBalances(state, warehouse.code, nowDate()).sort((a, b) =>
         compareLocation(a.record.locationCode, b.record.locationCode),
       ),
     [state, warehouse.code],

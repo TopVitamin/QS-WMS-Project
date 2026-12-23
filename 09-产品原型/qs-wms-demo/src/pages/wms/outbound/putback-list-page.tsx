@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
-import { CodeName, DateTime, DocNo, Num } from '@/components/biz/display'
+import { CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
+import { GoodsCell, ListCell, StagedFor } from '@/components/biz/doc-cells'
 import { FilterBar, FilterItem } from '@/components/biz/filter-bar'
 import { OptionSelect } from '@/components/biz/option-select'
 import { PageContainer, Panel } from '@/components/biz/page-container'
@@ -32,7 +33,7 @@ export function OutboundPutbackListPage() {
   const warehouseCode = useSettings((s) => s.warehouseCode)
   const putbacks = useDb((s) => s.outboundPutbacks)
   const customers = useDb((s) => s.customers)
-  const { customerCode, customerName } = useLookups()
+  const { customerCode, customerName, sku } = useLookups()
   const list = useUrlListState(emptyPutbackListFilters, STATUSES)
   const { draft, setDraft, listSearch } = list
 
@@ -91,6 +92,27 @@ export function OutboundPutbackListPage() {
           <CodeName code={customerCode(getValue())} name={customerName(getValue())} className="max-w-52" />
         ),
       }),
+      col.display({
+        id: 'goods',
+        header: t('insight.goods'),
+        cell: ({ row }) => <GoodsCell lines={row.original.lines} nameOf={(code) => sku(code)?.name} />,
+      }),
+      col.display({
+        id: 'moveFrom',
+        header: t('insight.moveFrom'),
+        cell: ({ row }) => <ListCell values={[...new Set(row.original.lines.map((l) => l.fromLocation))]} />,
+      }),
+      col.display({
+        id: 'targetLocation',
+        header: t('insight.targetLocation'),
+        cell: ({ row }) => <ListCell values={[...new Set(row.original.lines.map((l) => l.suggestedLocation))]} />,
+      }),
+      col.accessor((p) => (p.status === 'COMPLETED' ? '' : p.createdAt), {
+        id: 'waited',
+        header: t('insight.waited'),
+        enableSorting: true,
+        cell: ({ getValue }) => <StagedFor since={getValue() || undefined} />,
+      }),
       qty('expected', t('outbound.ui.expected'), putbackExpected),
       qty('returned', t('outbound.ui.returned'), putbackReturned),
       col.accessor('createdAt', {
@@ -98,6 +120,10 @@ export function OutboundPutbackListPage() {
         enableSorting: true,
         sortFn: 'datetime',
         cell: ({ getValue }) => <DateTime value={getValue()} />,
+      }),
+      col.accessor('submittedBy', {
+        header: t('common.operator'),
+        cell: ({ getValue }) => getValue() || <Empty />,
       }),
       col.accessor('completedAt', {
         header: t('outbound.ui.submittedAt'),
@@ -129,7 +155,7 @@ export function OutboundPutbackListPage() {
         ),
       }),
     ])
-  }, [customerCode, customerName, listSearch, navigate, t])
+  }, [customerCode, customerName, listSearch, navigate, sku, t])
 
   return (
     <PageContainer

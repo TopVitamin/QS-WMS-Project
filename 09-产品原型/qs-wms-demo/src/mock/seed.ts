@@ -1,10 +1,12 @@
 import { createCarrierMasters } from './carrier-masters'
 import { createOutboundSeed, playOutboundSeedFlows } from './outbound-seed'
+import { playOutboundLectureFlows } from './outbound-lecture-seed'
+import { playOutboundShowcaseFlows } from './outbound-showcase-seed'
 import { playInventorySeedFlows } from './inventory-seed'
 import type { InventoryCount, StockMove } from '@/types/inventory'
 import type { OutboundData } from '@/types/outbound'
 import { createChannelMasters } from './channel-masters'
-import { createCustomerMasters, customerMastersToLegacy } from './customer-masters'
+import { createCustomerMasters, customerMastersToLegacy, ownerCurrency } from './customer-masters'
 import type {
   AuditLog,
   CarrierMaster,
@@ -12,11 +14,11 @@ import type {
   ContainerMaster,
   Customer,
   CustomerMaster,
-  CurrencyCode,
   InboundOrder,
   InventoryLog,
   InventoryRecord,
   Location,
+  Money,
   LocationMaster,
   MasterPushMessage,
   ZoneMaster,
@@ -38,15 +40,19 @@ import {
 } from './inbound-lecture-seed'
 import { createNewSkuSeed, createUnclaimedSeed } from './inbound-extra-seed'
 import { createReturnSeed } from './return-seed'
-import { createLocationMasters } from './location-masters'
+import { createLocationMasters, projectLocation } from './location-masters'
 import { createSkuMasters } from './sku-masters'
 import { createWarehouseMasters } from './warehouse-masters'
 import { createZoneMasters } from './zone-masters'
 import { createContainerSeed } from './container-seed'
-import { applySeedPutawayRuleRecommendations, createPutawayRules } from './seeds/putaway-rules'
+import { playDomesticFlows } from './domestic-seed'
+import { enrichSeedDocuments } from './document-enrichment'
+import { createPutawayRules, applySeedPutawayRuleRecommendations } from './seeds/putaway-rules'
+import { createWaveRules } from './seeds/wave-rules'
+import { createAllocationRules } from './seeds/allocation-rules'
 import { containerIdOf } from '@/lib/container-id'
-import { zoneTypeToLocationType } from '@/lib/location-master'
-import type { InboundResult, NewSkuRecord, UnclaimedRecord } from '@/types/inbound'
+import { nextDocNo } from '@/lib/doc-no'
+import type { InboundResult, NewSkuRecord, PutawayOrder, ReceiptRecord, UnclaimedRecord } from '@/types/inbound'
 import type { ReturnData } from '@/types/return'
 
 /** 固定种子的伪随机数，保证每次重置后演示数据一致 */
@@ -65,65 +71,54 @@ function createRandom(seed: number) {
 
 const pad = (n: number, len = 4) => String(n).padStart(len, '0')
 
-export const warehouses: Warehouse[] = [
-  {
-    code: 'US-LA-01',
-    nameKey: 'warehouse.US-LA-01',
-    countryCode: 'US',
-    timezone: 'America/Los_Angeles',
-    currency: 'USD',
-    unitSystem: 'imperial',
-    defaultReceiptMethod: 'CONTAINER',
-    receivingStagingLocation: 'STAGE-IN-01',
-    outboundStagingLocation: 'STAGE-OUT-01',
-  },
-  {
-    code: 'US-NJ-01',
-    nameKey: 'warehouse.US-NJ-01',
-    countryCode: 'US',
-    timezone: 'America/New_York',
-    currency: 'USD',
-    unitSystem: 'imperial',
-    defaultReceiptMethod: 'CONTAINER',
-    receivingStagingLocation: 'STAGE-IN-01',
-    outboundStagingLocation: 'STAGE-OUT-01',
-  },
-  {
-    code: 'DE-FRA-01',
-    nameKey: 'warehouse.DE-FRA-01',
-    countryCode: 'DE',
-    timezone: 'Europe/Berlin',
-    currency: 'EUR',
-    unitSystem: 'metric',
-    defaultReceiptMethod: 'LTL',
-    receivingStagingLocation: 'STAGE-IN-01',
-    outboundStagingLocation: 'STAGE-OUT-01',
-  },
-  {
-    code: 'HK-WH-01',
-    nameKey: 'warehouse.HK-WH-01',
-    countryCode: 'HK',
-    timezone: 'Asia/Hong_Kong',
-    currency: 'HKD',
-    unitSystem: 'metric',
-    defaultReceiptMethod: 'EXPRESS',
-    receivingStagingLocation: 'STAGE-IN-01',
-    outboundStagingLocation: 'STAGE-OUT-01',
-  },
-]
+/**
+ * 种子里的收货记录按明细行补 WMS批次号，并同步到来源上架单的应上架行。
+ * `batchNo` 始终是现场采集的产品批号，WMS批次号只做内部追溯，两者不能合并。
+ */
+function assignSeedWmsBatchNos(
+  receiptRecords: ReceiptRecord[],
+  putawayOrders: PutawayOrder[],
+): { receiptRecords: ReceiptRecord[]; putawayOrders: PutawayOrder[] } {
+  const used: string[] = []
+  const byReceiptLine = new Map<string, string>()
+  const receipts = receiptRecords.map((receipt) => ({
+    ...receipt,
+    lines: receipt.lines.map((line, index) => {
+      const lineNo = line.lineNo ?? index + 1
+      const wmsBatchNo = line.wmsBatchNo ?? nextDocNo('WB', used, receipt.receivedAt)
+      used.push(wmsBatchNo)
+      byReceiptLine.set(`${receipt.receiptNo}::${lineNo}`, wmsBatchNo)
+      return { ...line, lineNo, wmsBatchNo }
+    }),
+  }))
+  const receiptByNo = new Map(receipts.map((receipt) => [receipt.receiptNo, receipt]))
+  const putaways = putawayOrders.map((order) => ({
+    ...order,
+    planLines: order.planLines.map((plan) => {
+      if (plan.wmsBatchNo) return plan
+      const exact = byReceiptLine.get(`${order.receiptNo}::${plan.receiptLineNo}`)
+      if (exact) return { ...plan, wmsBatchNo: exact }
+      const line = receiptByNo
+        .get(order.receiptNo)
+        ?.lines.find(
+          (candidate) =>
+            candidate.skuCode === plan.skuCode &&
+            (candidate.batchNo ?? '') === (plan.batchNo ?? '') &&
+            (candidate.productionDate ?? '') === (plan.productionDate ?? '') &&
+            (candidate.expiryDate ?? '') === (plan.expiryDate ?? ''),
+        )
+      return line ? { ...plan, wmsBatchNo: line.wmsBatchNo } : plan
+    }),
+  }))
+  return { receiptRecords: receipts, putawayOrders: putaways }
+}
+
+import { warehouses } from '@/config/warehouses'
+
+export { warehouses }
 
 export const customerMasters = createCustomerMasters()
 export const customers: Customer[] = customerMastersToLegacy(customerMasters)
-
-/** 汇率：1 单位外币 = x CNY（演示用固定汇率） */
-export const exchangeRatesToCny: Record<CurrencyCode, number> = {
-  CNY: 1,
-  HKD: 0.91,
-  USD: 7.12,
-  EUR: 7.78,
-  GBP: 9.05,
-  JPY: 0.048,
-}
 
 const productNames: Record<string, string[]> = {
   'SELF-001': ['自营标准件样品', '自营大件样品'],
@@ -171,6 +166,11 @@ const productNames: Record<string, string[]> = {
   ],
 }
 
+function declaredValue(ownerCode: string, base: number): Money {
+  const currency = ownerCurrency(ownerCode)
+  return currency === 'JPY' ? { amount: base * 150, currency } : { amount: base + 0.99, currency }
+}
+
 function buildSkus(): Sku[] {
   const r = createRandom(7)
   const list: Sku[] = []
@@ -187,7 +187,7 @@ function buildSkus(): Sku[] {
         lengthCm: r.int(8, 60),
         widthCm: r.int(6, 40),
         heightCm: r.int(3, 30),
-        declaredValue: { amount: r.int(3, 80) + 0.99, currency: 'USD' },
+        declaredValue: declaredValue(c.code, r.int(3, 80)),
       }
       // 演示海外仓字段（不影响现有 seed 结构）
       if (c.code === 'ANKR' && i < 2) {
@@ -200,30 +200,6 @@ function buildSkus(): Sku[] {
   return list
 }
 
-function buildLocations(): Location[] {
-  const list: Location[] = []
-  warehouses.forEach((w) => {
-    list.push({ code: 'STAGE-IN-01', warehouseCode: w.code, zone: 'STAGE', type: 'STAGING' })
-    list.push({ code: 'DEFECT-01', warehouseCode: w.code, zone: 'DEFECT', type: 'DEFECT' })
-    /** 异常处理库位：无主货、超收等没有入账的实物统一放这里（不参与库存，也不作上架目标） */
-    list.push({ code: 'EX-01-01', warehouseCode: w.code, zone: 'EXCEPTION', type: 'EXCEPTION' })
-    list.push({ code: 'EX-01-02', warehouseCode: w.code, zone: 'EXCEPTION', type: 'EXCEPTION' })
-    ;['A', 'B', 'C'].forEach((zone) => {
-      for (let row = 1; row <= 4; row++) {
-        for (let level = 1; level <= 3; level++) {
-          list.push({
-            code: `${zone}-${pad(row, 2)}-${pad(level, 2)}`,
-            warehouseCode: w.code,
-            zone,
-            type: zone === 'A' ? 'PICK' : 'STORAGE',
-          })
-        }
-      }
-    })
-  })
-  return list
-}
-
 export interface SeedData extends OutboundData, ReturnData {
   warehouses: Warehouse[]
   warehouseMasters: WarehouseMaster[]
@@ -231,6 +207,10 @@ export interface SeedData extends OutboundData, ReturnData {
   locationMasters: LocationMaster[]
   /** 上架规则（业务规则 → 上架规则） */
   putawayRules: import('@/types/putaway-rule').PutawayRule[]
+  /** 波次规则（业务规则 → 波次规则） */
+  waveRules: import('@/types/wave-rule').WaveRule[]
+  /** 出库分配规则（业务规则 → 出库分配规则） */
+  allocationRules: import('@/types/allocation-rule').AllocationRule[]
   carrierMasters: CarrierMaster[]
   channelMasters: ChannelMaster[]
   customerMasters: CustomerMaster[]
@@ -260,7 +240,15 @@ export interface SeedData extends OutboundData, ReturnData {
   containers: ContainerMaster[]
 }
 
+/**
+ * 演示数据总入口：先生成海外四仓（课件用到的单号和数量都在这里），再接着推进深圳仓和海外仓的补充单据，
+ * 最后给缺业务资料的单据补上平台、箱托数、客户等展示字段。后两步都不改已有单号和数量。
+ */
 export function createSeedData(): SeedData {
+  return enrichSeedDocuments(playDomesticFlows(createOverseasSeed()))
+}
+
+function createOverseasSeed(): SeedData {
   const customerMasters = createCustomerMasters()
   const customersList = customerMastersToLegacy(customerMasters)
   const baseSkus = buildSkus()
@@ -273,19 +261,7 @@ export function createSeedData(): SeedData {
   const zoneMasters = createZoneMasters()
   const locationMasters = createLocationMasters()
   const putawayRules = createPutawayRules()
-  const locations = buildLocations()
-  /** 主数据样例货位同步投影到作业库位，保证“资料里能看到的货位”也能被上架/盘点引用 */
-  locationMasters.forEach((m) => {
-    if (!locations.some((l) => l.warehouseCode === m.warehouseCode && l.code === m.code)) {
-      locations.push({
-        code: m.code,
-        warehouseCode: m.warehouseCode,
-        zone: m.zoneCode,
-        type: zoneTypeToLocationType(m.zoneType),
-        status: m.status,
-      })
-    }
-  })
+  const locations = locationMasters.map(projectLocation)
   const inventory: InventoryRecord[] = []
   const inventoryLogs: InventoryLog[] = []
   const inboundBundle = createInboundDemoBundle()
@@ -297,17 +273,18 @@ export function createSeedData(): SeedData {
     inboundExceptions: [...inboundBundle.inboundExceptions, ...lectureBundle.inboundExceptions],
   }
   const inbounds: InboundOrder[] = [...allInboundBundle.inbounds]
-  const receiptRecords = allInboundBundle.receiptRecords.map((receipt) => ({
+  let receiptRecords: ReceiptRecord[] = allInboundBundle.receiptRecords.map((receipt) => ({
     ...receipt,
     lines: receipt.lines.map((line) => ({
       ...line,
       containerId: line.containerId ?? containerIdOf(receipt.warehouseCode, line.containerNo),
     })),
   }))
-  const putawayOrders = allInboundBundle.putawayOrders.map((order) => ({
+  let putawayOrders: PutawayOrder[] = allInboundBundle.putawayOrders.map((order) => ({
     ...order,
     containerId: order.containerId ?? containerIdOf(order.warehouseCode, order.containerNo),
   }))
+  ;({ receiptRecords, putawayOrders } = assignSeedWmsBatchNos(receiptRecords, putawayOrders))
   const inboundExceptions = [...allInboundBundle.inboundExceptions]
   const inboundMessages: import('@/types/inbound').InboundMessage[] = createLectureInboundMessages()
   const inboundResults: InboundResult[] = inbounds
@@ -341,6 +318,7 @@ export function createSeedData(): SeedData {
     lockedQty: number
     at: string
     containerId?: string
+    wmsBatchNo?: string
     batchNo?: string
     productionDate?: string
     expiryDate?: string
@@ -355,6 +333,7 @@ export function createSeedData(): SeedData {
       row.skuCode,
       row.qualityType,
       row.containerId ?? '',
+      row.wmsBatchNo ?? '',
       row.batchNo ?? '',
       row.productionDate ?? '',
       row.expiryDate ?? '',
@@ -379,6 +358,7 @@ export function createSeedData(): SeedData {
       customerId: row.customerId,
       skuCode: row.skuCode,
       qualityType: row.qualityType,
+      wmsBatchNo: row.wmsBatchNo,
       batchNo: row.batchNo,
       productionDate: row.productionDate,
       expiryDate: row.expiryDate,
@@ -402,6 +382,7 @@ export function createSeedData(): SeedData {
             customerId: p.customerId,
             skuCode: a.skuCode,
             qualityType: p.qualityType,
+            wmsBatchNo: p.planLines.find((l) => l.lineNo === a.planLineNo)?.wmsBatchNo,
             batchNo: p.planLines.find((l) => l.lineNo === a.planLineNo)?.batchNo,
             productionDate: p.planLines.find((l) => l.lineNo === a.planLineNo)?.productionDate,
             expiryDate: p.planLines.find((l) => l.lineNo === a.planLineNo)?.expiryDate,
@@ -432,6 +413,7 @@ export function createSeedData(): SeedData {
               return (
                 a.submitted &&
                 a.skuCode === line.skuCode &&
+                plan?.wmsBatchNo === line.wmsBatchNo &&
                 plan?.batchNo === line.batchNo &&
                 plan?.productionDate === line.productionDate &&
                 plan?.expiryDate === line.expiryDate
@@ -450,6 +432,7 @@ export function createSeedData(): SeedData {
           lockedQty: qualityType === 'DEFECTIVE' ? left : 0,
           at: receipt.receivedAt,
           containerId,
+          wmsBatchNo: line.wmsBatchNo,
           batchNo: line.batchNo,
           productionDate: line.productionDate,
           expiryDate: line.expiryDate,
@@ -516,15 +499,16 @@ export function createSeedData(): SeedData {
   const beforeOutbound: SeedData = {
     ...createOutboundSeed(
       inventory,
-      locations,
       skuMasters,
-      warehouses.map((w) => w.code),
+      warehouses.filter((w) => w.kind === 'OVERSEAS').map((w) => w.code),
     ),
     warehouses,
     warehouseMasters: createWarehouseMasters(),
     zoneMasters,
     locationMasters,
     putawayRules,
+    waveRules: createWaveRules(),
+    allocationRules: createAllocationRules(),
     carrierMasters: createCarrierMasters(),
     channelMasters: createChannelMasters(),
     customerMasters,
@@ -556,7 +540,9 @@ export function createSeedData(): SeedData {
     containers: createLectureContainerSeeds(),
   }
   beforeOutbound.containers = createContainerSeed(beforeOutbound)
-  const withOutbound = playOutboundSeedFlows(beforeOutbound)
+  let withOutbound = playOutboundSeedFlows(beforeOutbound)
+  withOutbound = playOutboundLectureFlows(withOutbound)
+  withOutbound = playOutboundShowcaseFlows(withOutbound)
   withOutbound.returnOrders = createReturnSeed(withOutbound)
   // 已完成退货样例：供系统集成“回传结果”和退货详情首屏演示，不依赖用户先手动走完整条链。
   const completedReturnNo = 'RT-20261020-0001'

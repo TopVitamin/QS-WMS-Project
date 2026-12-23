@@ -1,3 +1,4 @@
+import { nowIso } from '@/lib/clock'
 import { stocktakeFreezeIssue } from '@/lib/stocktake-freeze'
 import { serialsInWarehouse, updateSerialStocks } from '@/lib/serial-stock'
 import { stagingLocationCode, syncInboundPutawayFromOrders } from '@/lib/inbound-derive'
@@ -39,6 +40,7 @@ function sameLooseDimension(a: InventoryRecord, b: InventoryRecord): boolean {
     a.customerId === b.customerId &&
     a.skuCode === b.skuCode &&
     a.qualityType === b.qualityType &&
+    (a.wmsBatchNo ?? '') === (b.wmsBatchNo ?? '') &&
     (a.batchNo ?? '') === (b.batchNo ?? '') &&
     (a.productionDate ?? '') === (b.productionDate ?? '') &&
     (a.expiryDate ?? '') === (b.expiryDate ?? '')
@@ -50,11 +52,7 @@ function sameLooseDimension(a: InventoryRecord, b: InventoryRecord): boolean {
  * 留下两条完全相同的批次库存行；把数量并入已有行，并让本次上架的加项流水指向并入后的行。
  * 原行保留为 0 数量，历史流水的 inventoryId 仍然有效。
  */
-function mergeReleasedContainerRows(
-  inventory: InventoryRecord[],
-  logs: InventoryLog[],
-  containerId: string,
-): void {
+function mergeReleasedContainerRows(inventory: InventoryRecord[], logs: InventoryLog[], containerId: string): void {
   inventory
     .filter((row) => row.containerId === containerId && row.onHandQty > 0)
     .forEach((row) => {
@@ -65,10 +63,7 @@ function mergeReleasedContainerRows(
       }
       const target = inventory.find(
         (candidate) =>
-          candidate !== row &&
-          !candidate.containerId &&
-          candidate.onHandQty > 0 &&
-          sameLooseDimension(candidate, row),
+          candidate !== row && !candidate.containerId && candidate.onHandQty > 0 && sameLooseDimension(candidate, row),
       )
       if (!target) {
         row.containerId = undefined
@@ -189,7 +184,12 @@ export function applyRemovePutawayLine(
  * 提交上架单：每个应上架行已录＝应上架；逐条把收货暂存库位库存移到目标货位（不良品同时移动品质锁定量），
  * 写库存流水；上架单已完成；来源入库单已上架＝已提交上架单合计并重算状态（上架单主PRD 第三节）。
  */
-export function applySubmitPutawayOrder(state: SeedData, input: { putawayNo: string; operator: string }): PatchResult {
+export function applySubmitPutawayOrder(
+  state: SeedData,
+  input: { putawayNo: string; operator: string },
+  /** 业务发生时间；页面不传，演示种子按固定时间回放时传入 */
+  ts = nowIso(),
+): PatchResult {
   const existing = state.putawayOrders.find((p) => p.putawayNo === input.putawayNo)
   if (!existing) return { ok: false, errorKey: 'pdaPutaway.error.orderNotFound' }
   /** 重复提交返回原结果，不重复移库、不重复写流水（上架单主PRD R09、AC14） */
@@ -209,7 +209,6 @@ export function applySubmitPutawayOrder(state: SeedData, input: { putawayNo: str
     if (locationError) return { ok: false, errorKey: locationError }
   }
 
-  const ts = new Date().toISOString()
   const receivingStaging = state.warehouseMasters.find((w) => w.code === order.warehouseCode)?.receivingStagingLocation
   const stagingCode =
     order.stagingLocationCode || stagingLocationCode(state.locations, order.warehouseCode, receivingStaging)
@@ -228,6 +227,7 @@ export function applySubmitPutawayOrder(state: SeedData, input: { putawayNo: str
         (r.containerId ?? '') === (order.containerId ?? containerIdOf(order.warehouseCode, order.containerNo) ?? '') &&
         r.skuCode === line.skuCode &&
         r.qualityType === order.qualityType &&
+        r.wmsBatchNo === plan.wmsBatchNo &&
         r.batchNo === plan.batchNo &&
         r.productionDate === plan.productionDate &&
         r.expiryDate === plan.expiryDate,
@@ -255,6 +255,7 @@ export function applySubmitPutawayOrder(state: SeedData, input: { putawayNo: str
         (r.containerId ?? '') === (order.containerId ?? containerIdOf(order.warehouseCode, order.containerNo) ?? '') &&
         r.skuCode === line.skuCode &&
         r.qualityType === order.qualityType &&
+        r.wmsBatchNo === plan.wmsBatchNo &&
         r.batchNo === plan.batchNo &&
         r.productionDate === plan.productionDate &&
         r.expiryDate === plan.expiryDate,
@@ -278,6 +279,7 @@ export function applySubmitPutawayOrder(state: SeedData, input: { putawayNo: str
         containerId: order.containerId ?? containerIdOf(order.warehouseCode, order.containerNo),
         skuCode: line.skuCode,
         qualityType: order.qualityType,
+        wmsBatchNo: plan.wmsBatchNo,
         batchNo: plan.batchNo,
         productionDate: plan.productionDate,
         expiryDate: plan.expiryDate,
@@ -382,6 +384,7 @@ export interface PutawayPlacementInput {
 export function applyConfirmPutawayEntry(
   state: SeedData,
   input: { putawayNo: string; placements: PutawayPlacementInput[]; operator: string },
+  ts = nowIso(),
 ): PatchResult & { failedIndex?: number } {
   const existing = state.putawayOrders.find((p) => p.putawayNo === input.putawayNo)
   if (!existing) return { ok: false, errorKey: 'pdaPutaway.error.orderNotFound' }
@@ -393,7 +396,7 @@ export function applyConfirmPutawayEntry(
     if (!saved.ok) return { ...saved, failedIndex: index }
     next = { ...next, ...saved.patch }
   }
-  return applySubmitPutawayOrder(next, { putawayNo: input.putawayNo, operator: input.operator })
+  return applySubmitPutawayOrder(next, { putawayNo: input.putawayNo, operator: input.operator }, ts)
 }
 
 /** 供测试与 PDA 展示：某应上架行已保存的落位明细 */

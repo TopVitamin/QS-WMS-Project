@@ -2,12 +2,13 @@ import type { WarehouseMaster } from '@/types/wms'
 
 const ts = '2026-10-01T08:00:00.000Z'
 
-/** 一期四仓预置，与仓库资料 PRD Mock 对齐 */
+/** 一期五仓预置（海外四仓加深圳自营仓），与仓库资料 PRD Mock 对齐 */
 export function createWarehouseMasters(): WarehouseMaster[] {
   return [
     {
       code: 'HK-WH-01',
       name: '香港仓',
+      kind: 'OVERSEAS',
       timezone: 'Asia/Hong_Kong',
       currency: 'HKD',
       status: 'ENABLED',
@@ -34,6 +35,7 @@ export function createWarehouseMasters(): WarehouseMaster[] {
     {
       code: 'US-LA-01',
       name: '美西仓',
+      kind: 'OVERSEAS',
       timezone: 'America/Los_Angeles',
       currency: 'USD',
       status: 'ENABLED',
@@ -57,6 +59,7 @@ export function createWarehouseMasters(): WarehouseMaster[] {
     {
       code: 'US-NJ-01',
       name: '美东仓',
+      kind: 'OVERSEAS',
       timezone: 'America/New_York',
       currency: 'USD',
       status: 'ENABLED',
@@ -79,6 +82,7 @@ export function createWarehouseMasters(): WarehouseMaster[] {
     {
       code: 'DE-FRA-01',
       name: '德国仓',
+      kind: 'OVERSEAS',
       timezone: 'Europe/Berlin',
       currency: 'EUR',
       status: 'ENABLED',
@@ -98,5 +102,35 @@ export function createWarehouseMasters(): WarehouseMaster[] {
       updatedAt: ts,
       updatedBy: 'system',
     },
+    {
+      code: 'CN-SZ-01',
+      name: '深圳仓',
+      kind: 'DOMESTIC',
+      timezone: 'Asia/Shanghai',
+      currency: 'CNY',
+      status: 'ENABLED',
+      unitSystem: 'metric',
+      defaultReceiptMethod: 'TRUCK',
+      receivingStagingLocation: 'STAGE-IN-01',
+      outboundStagingLocation: 'STAGE-OUT-01',
+      remark: '自营主仓：采购到货、批发出库、头程备货、独立站直发',
+      countryCode: 'CN',
+      state: '广东省',
+      city: '深圳市',
+      district: '宝安区',
+      address1: '演示物流园 1 号库',
+      postalCode: '518100',
+      contactName: '周敏',
+      contactPhone: '+86 755 5550 0100',
+      createdAt: ts,
+      createdBy: 'system',
+      updatedAt: ts,
+      updatedBy: 'system',
+    },
   ]
 }
+
+/** 种子里的仓库名，用来判断有没有被改过 */
+export const defaultWarehouseNames: Record<string, string> = Object.fromEntries(
+  createWarehouseMasters().map((w) => [w.code, w.name]),
+)

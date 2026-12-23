@@ -361,7 +361,7 @@ describe('P1退货业务与消息', () => {
   })
   it('D28：预报接受/拒绝、取消和派送失败各生成消息，页面汇总退货消息', () => {
     const seedMessages = createSeedData().returnMessages
-    expect(seedMessages.filter((m) => m.action === 'CREATE')).toHaveLength(3)
+    expect(seedMessages.filter((m) => m.action === 'CREATE' && m.warehouseCode !== 'CN-SZ-01')).toHaveLength(3)
     expect(seedMessages.some((m) => m.action === 'DELIVERY_FAILED')).toBe(true)
     const no = forecast()
     expect(useDb.getState().cancelReturnOrder(no, 'P1').ok).toBe(true)

@@ -12,6 +12,7 @@ function resetDb() {
 function warehouseInput(code: string): Omit<WarehouseMaster, 'createdAt' | 'createdBy' | 'updatedAt' | 'updatedBy'> {
   return {
     code,
+    kind: 'OVERSEAS',
     name: '测试仓',
     timezone: 'UTC',
     currency: 'USD',

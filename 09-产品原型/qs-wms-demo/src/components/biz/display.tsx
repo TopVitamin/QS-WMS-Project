@@ -1,7 +1,6 @@
 import dayjs from 'dayjs'
 import { useTranslation } from 'react-i18next'
 import { Progress } from '@/components/ui/progress'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   convertMoney,
   formatDateTime,
@@ -12,7 +11,8 @@ import {
 } from '@/lib/format'
 import { EMPTY_TEXT, textCode, textCodeLink } from '@/lib/typography'
 import { cn } from '@/lib/utils'
-import { useDisplayTimezone, useSettings, useUnitSystem } from '@/stores/settings'
+import { defaultWarehouseNames } from '@/mock/warehouse-masters'
+import { useDisplayCurrency, useDisplayTimezone, useUnitSystem } from '@/stores/settings'
 import type { Money as MoneyValue } from '@/types/wms'
 
 /** 空值占位：全站统一 `-`（`EMPTY_TEXT`），不要手写占位符、不要用 `—` */
@@ -20,26 +20,19 @@ export function Empty({ className }: { className?: string }) {
   return <span className={cn('text-muted-foreground', className)}>{EMPTY_TEXT}</span>
 }
 
-/** 金额：显示原币，悬停显示折算后的"显示币别"金额 */
+/** 金额：原币在前，不是当前折算币别时把折算值直接写在后面（平板、触屏上没有悬停） */
 export function Money({ value, className }: { value: MoneyValue; className?: string }) {
   const { t, i18n } = useTranslation()
-  const displayCurrency = useSettings((s) => s.displayCurrency)
+  const currency = useDisplayCurrency()
   const text = formatMoney(value, i18n.language)
-  if (value.currency === displayCurrency) {
-    return <span className={cn('tabular-nums', className)}>{text}</span>
-  }
-  const converted = convertMoney(value, displayCurrency)
+  if (value.currency === currency) return <span className={cn('tabular-nums', className)}>{text}</span>
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className={cn('cursor-help tabular-nums decoration-dotted underline-offset-4 hover:underline', className)}>
-          {text}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>
-        {t('settings.converted')} ≈ {formatMoney(converted, i18n.language)}
-      </TooltipContent>
-    </Tooltip>
+    <span className={cn('tabular-nums', className)}>
+      {text}
+      <span className="ml-1.5 text-muted-foreground" title={t('settings.displayCurrencyHint')}>
+        ≈ {formatMoney(convertMoney(value, currency), i18n.language)}
+      </span>
+    </span>
   )
 }
 
@@ -148,7 +141,7 @@ export function BizCode({ children, className }: { children: React.ReactNode; cl
  */
 export function CodeName({
   code,
-  name,
+  name: rawName,
   layout = 'inline',
   onClick,
   className,
@@ -160,6 +153,9 @@ export function CodeName({
   onClick?: () => void
   className?: string
 }) {
+  const { t } = useTranslation()
+  // 没改过名的仓库按界面语言显示，与顶栏一致；其余名称是业务资料，原样显示
+  const name = rawName && defaultWarehouseNames[code] === rawName ? t(`warehouse.${code}`) : rawName
   const showName = Boolean(name && name !== code)
   const codeNode = onClick ? <DocNo onClick={onClick}>{code}</DocNo> : <BizCode>{code}</BizCode>
   if (layout === 'stacked') {

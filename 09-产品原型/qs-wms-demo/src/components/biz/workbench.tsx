@@ -46,6 +46,27 @@ export function WorkbenchPrompt({ prompt, className }: { prompt: WorkbenchPrompt
   )
 }
 
+/** 紧凑提示条：用于左栏作业区，保留四档色调但标题 16px、说明 14px */
+const compactPromptStyle: Record<PromptTone, string> = {
+  info: 'border-primary/30 bg-primary/5',
+  success: 'border-success/40 bg-success/10',
+  warning: 'border-warning/50 bg-warning/10',
+  error: 'border-destructive/40 bg-destructive/10',
+}
+
+export function WorkbenchCompactPrompt({ prompt, className }: { prompt: WorkbenchPromptState; className?: string }) {
+  return (
+    <div
+      role={prompt.tone === 'error' ? 'alert' : 'status'}
+      aria-live="polite"
+      className={cn('rounded-lg border px-3 py-2', compactPromptStyle[prompt.tone], className)}
+    >
+      <p className="text-base leading-snug font-semibold">{prompt.title}</p>
+      {prompt.detail && <p className="mt-0.5 text-sm leading-snug text-muted-foreground">{prompt.detail}</p>}
+    </div>
+  )
+}
+
 /** 当前作业对象（容器、库位、包裹…）：24px 粗体，左侧主色条，和普通文字一眼区分 */
 export function WorkbenchCurrent({
   icon: Icon,

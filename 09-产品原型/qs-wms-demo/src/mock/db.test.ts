@@ -373,7 +373,9 @@ describe('useDb actions', () => {
 
   describe('confirmReceiptClose', () => {
     it('closes receiving order 0003 scenario', () => {
-      const order = useDb.getState().inbounds.find((o) => o.inboundNo.endsWith('-0003'))
+      const order = useDb.getState().inbounds.find(
+        (o) => o.warehouseCode !== 'CN-SZ-01' && o.inboundNo.endsWith('-0003'),
+      )
       expect(order).toBeDefined()
       const result = useDb.getState().confirmReceiptClose(order!.inboundNo, 'admin')
       expect(result).toEqual({ ok: true })

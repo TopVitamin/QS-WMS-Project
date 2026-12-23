@@ -10,7 +10,7 @@ export type ReceiptCloseFlag = 'NOT_CONFIRMED' | 'CONFIRMED'
 
 export type InboundBizType = 'NORMAL' | 'TRANSFER'
 
-export const INBOUND_ARRIVAL_METHODS = ['CONTAINER', 'LTL', 'EXPRESS'] as const
+export const INBOUND_ARRIVAL_METHODS = ['CONTAINER', 'TRUCK', 'LTL', 'EXPRESS'] as const
 export type InboundArrivalMethod = (typeof INBOUND_ARRIVAL_METHODS)[number]
 export const isInboundArrivalMethod = (value: unknown): value is InboundArrivalMethod =>
   INBOUND_ARRIVAL_METHODS.includes(value as InboundArrivalMethod)
@@ -28,6 +28,27 @@ export interface InboundOrderLine {
   status: InboundLineStatus
 }
 
+/** 上游随单带来的仓内服务要求；一期只展示给现场看，不建作业、不计费 */
+export const SERVICE_REQUESTS = ['RELABEL', 'REPACK', 'PALLETIZE', 'PHOTO', 'COUNT_BY_PIECE'] as const
+export type ServiceRequest = (typeof SERVICE_REQUESTS)[number]
+
+/** 海运柜型 */
+export type SeaContainerSize = '20GP' | '40GP' | '40HQ' | '45HQ'
+
+/** 国内仓采购到货资料：由上游带入，WMS 只展示，不维护供应商档案 */
+export interface InboundSupply {
+  supplierCode: string
+  supplierName: string
+  purchaseNo: string
+  receiptNoticeNo: string
+  /** 同一采购订单的第几次到货 */
+  arrivalSeq: number
+  deliveryNoteNo?: string
+  vehicleNo?: string
+  driverName?: string
+  driverPhone?: string
+}
+
 export interface InboundOrder {
   inboundNo: string
   customerId: string
@@ -35,10 +56,19 @@ export interface InboundOrder {
   bizType: InboundBizType
   upstreamNo: string
   messageSource?: string
+  /** 上游指令版本：新建受理为 1，变更、取消受理后加 1；仓内作业不改 */
+  instructionVersion?: number
+  /** 新建指令的业务内容，用来识别同一单号重发时内容是否变了 */
+  createContent?: string
   cartonMarks?: string[]
   arrivalMethod?: InboundArrivalMethod
   containerNo?: string
+  containerSize?: SeaContainerSize
   trackingNos?: string
+  expectedCartons?: number
+  expectedPallets?: number
+  supply?: InboundSupply
+  serviceRequests?: ServiceRequest[]
   etaAt?: string
   firstArrivalAt?: string
   status: InboundOrderStatus
@@ -64,6 +94,9 @@ export interface ReceiptRecordLine {
   goodQty: number
   defectQty: number
   rejectReason?: string
+  /** WMS批次号：收货确认时系统按明细行生成，内部追溯用；与外部采集的产品批号不同 */
+  wmsBatchNo?: string
+  /** 产品批号：现场从商品包装采集的外部批次 */
   batchNo?: string
   productionDate?: string
   expiryDate?: string
@@ -81,6 +114,8 @@ export interface ReceiptRecord {
   stagingLocationCode: string
   operator: string
   receivedAt: string
+  /** 现场备注，确认后只读 */
+  remark?: string
   lines: ReceiptRecordLine[]
 }
 
@@ -90,7 +125,7 @@ export type ContainerReceiptLineInput = {
   defectQty: number
   rejectedQty?: number
   rejectReason?: string
-  /** 启用批次/效期商品按配置采集；同SKU不同批次按行拆开 */
+  /** 产品批号：启用批次/效期商品按配置采集；同SKU不同产品批号按行拆开 */
   batchNo?: string
   productionDate?: string
   expiryDate?: string
@@ -117,6 +152,9 @@ export interface PutawayPlanLine {
   receiptLineNo: number
   skuCode: string
   planQty: number
+  /** 来源收货明细行的WMS批次号 */
+  wmsBatchNo?: string
+  /** 产品批号（外部采集） */
   batchNo?: string
   productionDate?: string
   expiryDate?: string
@@ -186,6 +224,8 @@ export interface InboundMessage {
   upstreamNo: string
   version: number
   action: InboundMessageAction
+  /** 消息内容指纹：同标识再次到达时判断内容是否一致 */
+  fingerprint?: string
   status: 'ACCEPTED' | 'REJECTED'
   inboundNo?: string
   errorKey?: string

@@ -19,6 +19,7 @@ export function balanceLog(r: InventoryRecord, change: number, meta: LogMeta): I
     locationCode: r.locationCode,
     containerId: r.containerId,
     inventoryId: r.id,
+    wmsBatchNo: r.wmsBatchNo,
     batchNo: r.batchNo,
     expiryDate: r.expiryDate,
     qualityType: r.qualityType,

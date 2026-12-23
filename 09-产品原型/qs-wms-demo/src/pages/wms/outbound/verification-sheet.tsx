@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
-import { BizCode, CodeName, DateTime, Empty, Num } from '@/components/biz/display'
+import { BizCode, DateTime, Empty, Num } from '@/components/biz/display'
+import { ProductCell } from '@/components/biz/product-cell'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailSheet } from '@/components/biz/detail-sheet'
 import { TagLabel } from '@/components/biz/status-badge'
@@ -13,6 +14,8 @@ export function VerificationSheet({ record, onClose }: { record?: OutboundVerifi
   const { t } = useTranslation()
   const { sku } = useLookups()
   const tasks = useDb((s) => s.outboundPickTasks)
+  const orders = useDb((s) => s.outboundOrders)
+  const customerId = record ? orders.find((o) => o.no === record.orderNo)?.customerId : undefined
   const batchOf = useMemo(() => {
     const map = new Map<string, string | undefined>()
     tasks.forEach((task) =>
@@ -27,7 +30,10 @@ export function VerificationSheet({ record, onClose }: { record?: OutboundVerifi
       col.accessor('itemNo', { header: t('outbound.ui.orderLineNo'), meta: { align: 'right' } }),
       col.accessor('skuCode', {
         header: t('outbound.ui.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue())?.name} />,
+        cell: ({ getValue }) => {
+          const master = sku(getValue(), customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor((l) => batchOf(l.assignmentId) ?? '', {
         id: 'batch',
@@ -50,7 +56,7 @@ export function VerificationSheet({ record, onClose }: { record?: OutboundVerifi
         cell: ({ getValue }) => <Num value={getValue()} />,
       }),
     ])
-  }, [t, sku, batchOf])
+  }, [t, sku, batchOf, customerId])
 
   return (
     <DetailSheet
@@ -68,7 +74,9 @@ export function VerificationSheet({ record, onClose }: { record?: OutboundVerifi
       {record && (
         <>
           <Descriptions columns={4}>
-            <DescriptionItem label={t('outbound.ui.method')}>{t(`outbound.verifyMethods.${record.method}`)}</DescriptionItem>
+            <DescriptionItem label={t('outbound.ui.method')}>
+              {t(`outbound.verifyMethods.${record.method}`)}
+            </DescriptionItem>
             <DescriptionItem label={t('outbound.ui.containerType')}>
               {t(`outbound.containers.${record.containerType}`)}
             </DescriptionItem>
@@ -78,6 +86,11 @@ export function VerificationSheet({ record, onClose }: { record?: OutboundVerifi
             <DescriptionItem label={t('outbound.ui.parentContainerNo')}>
               {record.parentContainerNo ? <BizCode>{record.parentContainerNo}</BizCode> : <Empty />}
             </DescriptionItem>
+            {record.packMaterial && (
+              <DescriptionItem label={t('outbound.ui.stationMaterial')}>
+                <BizCode>{record.packMaterial}</BizCode>
+              </DescriptionItem>
+            )}
             <DescriptionItem label={t('outbound.ui.tracking')}>
               {record.trackingNo ? <BizCode>{record.trackingNo}</BizCode> : <Empty />}
             </DescriptionItem>

@@ -3,13 +3,16 @@ import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useConfirm } from '@/hooks/use-confirm'
 import { usePdaStep } from '@/hooks/use-pda-step'
+import { compareByDue, orderDueAt } from '@/lib/fulfillment'
 import { resolveInboundSkuScan } from '@/lib/inbound-receive'
 import { beep } from '@/lib/scan-beep'
 import { useDb, useLookups } from '@/mock/db'
-import { openTask } from '@/mock/outbound-actions'
+import { openTask, taskOrderNos } from '@/mock/outbound-actions'
 import { pdaSessionKey, usePdaOutboundSession, type PdaPickCount } from '@/stores/pda-outbound-session'
 import { useSettings } from '@/stores/settings'
-import type { OutboundCommand, OutboundPickTask, PickLine } from '@/types/outbound'
+import type { OutboundCommand, OutboundOrder, OutboundPickTask, PickLine } from '@/types/outbound'
+
+const dueOf = (o?: OutboundOrder) => (o && orderDueAt(o)) ?? Number.MAX_SAFE_INTEGER
 
 export const PICK_STEPS = ['list', 'work', 'short', 'done'] as const
 
@@ -24,6 +27,7 @@ export function usePickFlow() {
   const warehouseCode = useSettings((s) => s.warehouseCode)
   const operator = useSettings((s) => s.operator)
   const tasks = useDb((s) => s.outboundPickTasks)
+  const orders = useDb((s) => s.outboundOrders)
   const inventory = useDb((s) => s.inventory)
   const serialStocks = useDb((s) => s.serialStocks)
   const inventoryLogs = useDb((s) => s.inventoryLogs)
@@ -36,16 +40,29 @@ export function usePickFlow() {
   const counts = usePdaOutboundSession((s) => s.pick)
   const setPick = usePdaOutboundSession((s) => s.setPick)
 
-  /** 本仓未结束的任务：拣货中在前，其余按创建时间倒序 */
+  /** 任务里最早到截止的出库单；波次任务看整波里最急的那张 */
+  const ordersByNo = useMemo(() => new Map(orders.map((o) => [o.no, o])), [orders])
+  const urgentOrder = useCallback(
+    (task: OutboundPickTask) =>
+      taskOrderNos(task)
+        .map((no) => ordersByNo.get(no))
+        .filter((o): o is OutboundOrder => Boolean(o))
+        .sort(compareByDue)[0],
+    [ordersByNo],
+  )
+
+  /** 本仓未结束的任务：拣到一半的在前，其余谁先到截止谁在前 */
   const openTasks = useMemo(
     () =>
       tasks
         .filter((x) => x.warehouseCode === warehouseCode && openTask(x))
         .sort(
           (a, b) =>
-            Number(b.status === 'PICKING') - Number(a.status === 'PICKING') || b.createdAt.localeCompare(a.createdAt),
+            Number(b.status === 'PICKING') - Number(a.status === 'PICKING') ||
+            dueOf(urgentOrder(a)) - dueOf(urgentOrder(b)) ||
+            b.createdAt.localeCompare(a.createdAt),
         ),
-    [tasks, warehouseCode],
+    [tasks, warehouseCode, urgentOrder],
   )
 
   const findTask = useCallback(
@@ -161,6 +178,7 @@ export function usePickFlow() {
     warehouseCode,
     locationMasters,
     openTasks,
+    urgentOrder,
     findTask,
     latestTask,
     skuName: (code: string, customerId?: string) => sku(code, customerId)?.name,

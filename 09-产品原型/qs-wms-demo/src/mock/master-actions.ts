@@ -1,11 +1,14 @@
+import { nowIso } from '@/lib/clock'
 import { isInboundArrivalMethod } from '@/types/inbound'
 import type { DbState } from './db'
 import { currentOperator } from './current-operator'
+import { projectLocation } from './location-masters'
+import type { SeedData } from './seed'
 import { carrierHasEnabledChannels } from '@/lib/carrier-master'
 import { channelHasOpenReferences } from '@/lib/channel-master'
 import { customerHasInventory, customerHasOpenWork } from '@/lib/customer-master'
-import { isLocationOccupied, zoneTypeToLocationType, type LocationWorkReferences } from '@/lib/location-master'
-import { cannotDisableTrace, findSkuMaster, hasOpenSkuWork, hasSkuStock } from '@/lib/sku-master'
+import { isLocationOccupied, type LocationWorkReferences } from '@/lib/location-master'
+import { findSkuMaster, hasOpenSkuWork, hasSkuStock, traceSwitchChanged, traceSwitchLocked } from '@/lib/sku-master'
 import { blockingLocationCodes } from '@/lib/zone-master'
 import type {
   CarrierMaster,
@@ -43,8 +46,19 @@ type MasterActions = Pick<
   | 'setChannelMasterStatus'
 >
 
-const nowIso = () => new Date().toISOString()
 const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+
+/** 库位资料每次变化都重新投影作业侧清单，两边不会各记一份 */
+const withLocations = (locationMasters: LocationMaster[]) => ({
+  locationMasters,
+  locations: locationMasters.map(projectLocation),
+})
+
+/** 仓库资料里配置的默认收货暂存、出库暂存库位：停用或换区会让收发作业没地方放货 */
+const isDefaultStaging = (state: Pick<SeedData, 'warehouseMasters'>, warehouseCode: string, code: string) =>
+  state.warehouseMasters.some(
+    (w) => w.code === warehouseCode && (w.receivingStagingLocation === code || w.outboundStagingLocation === code),
+  )
 
 const SKU_AUDIT_FIELDS = [
   ['name', '商品名称'],
@@ -162,20 +176,9 @@ export function createMasterActions(get: () => DbState, set: (patch: Partial<DbS
         updatedAt: now,
         updatedBy: currentOperator(),
       }
-      set({
-        locationMasters: [...get().locationMasters, row].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-        /** 作业端仍读 locations；主数据新增后立即投影，避免“新建货位上架不到” */
-        locations: [
-          ...get().locations.filter((l) => !(l.warehouseCode === warehouseCode && l.code === code)),
-          {
-            code,
-            warehouseCode,
-            zone: zone.code,
-            type: zoneTypeToLocationType(row.zoneType),
-            status: row.status,
-          },
-        ],
-      })
+      set(
+        withLocations([...get().locationMasters, row].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))),
+      )
       return { ok: true }
     },
 
@@ -189,6 +192,8 @@ export function createMasterActions(get: () => DbState, set: (patch: Partial<DbS
       let nextZoneType = prev.zoneType
       if (patch.zoneCode && patch.zoneCode !== prev.zoneCode) {
         if (occupied) return { ok: false, errorKey: 'masterLocation.error.occupiedChangeZone' }
+        if (isDefaultStaging(state, warehouseCode, code))
+          return { ok: false, errorKey: 'masterLocation.error.defaultStaging' }
         const zone = get().zoneMasters.find((z) => z.code === patch.zoneCode && z.warehouseCode === warehouseCode)
         if (!zone || zone.status !== 'ENABLED') {
           return { ok: false, errorKey: 'masterLocation.error.invalidZone' }
@@ -208,17 +213,7 @@ export function createMasterActions(get: () => DbState, set: (patch: Partial<DbS
       }
       const list = [...get().locationMasters]
       list[idx] = next
-      const locations = get().locations.map((l) =>
-        l.warehouseCode === warehouseCode && l.code === code
-          ? {
-              ...l,
-              zone: next.zoneCode,
-              type: zoneTypeToLocationType(next.zoneType),
-              status: next.status,
-            }
-          : l,
-      )
-      set({ locationMasters: list, locations })
+      set(withLocations(list))
       return { ok: true }
     },
 
@@ -231,6 +226,8 @@ export function createMasterActions(get: () => DbState, set: (patch: Partial<DbS
       if (status === 'DISABLED' && isLocationOccupied(prev, state.inventory, locationWorkReferences(state))) {
         return { ok: false, errorKey: 'masterLocation.error.disableOccupied' }
       }
+      if (status === 'DISABLED' && isDefaultStaging(state, warehouseCode, code))
+        return { ok: false, errorKey: 'masterLocation.error.defaultStaging' }
       const next: LocationMaster = {
         ...prev,
         status,
@@ -239,10 +236,7 @@ export function createMasterActions(get: () => DbState, set: (patch: Partial<DbS
       }
       const list = [...get().locationMasters]
       list[idx] = next
-      const locations = get().locations.map((l) =>
-        l.warehouseCode === warehouseCode && l.code === code ? { ...l, status } : l,
-      )
-      set({ locationMasters: list, locations })
+      set(withLocations(list))
       return { ok: true }
     },
 
@@ -327,7 +321,7 @@ export function createMasterActions(get: () => DbState, set: (patch: Partial<DbS
         })
       }
 
-      set({ zoneMasters: zoneList, locationMasters: locationList })
+      set({ zoneMasters: zoneList, ...withLocations(locationList) })
       return { ok: true }
     },
 
@@ -340,6 +334,11 @@ export function createMasterActions(get: () => DbState, set: (patch: Partial<DbS
         const state = get()
         const codes = blockingLocationCodes(prev, state.locationMasters, state.inventory, locationWorkReferences(state))
         if (codes.length > 0) return { ok: false, errorKey: 'masterZone.error.disableOccupied' }
+        const staging = state.locationMasters.find(
+          (l) =>
+            l.warehouseCode === warehouseCode && l.zoneCode === code && isDefaultStaging(state, warehouseCode, l.code),
+        )
+        if (staging) return { ok: false, errorKey: 'masterZone.error.defaultStaging' }
       }
       const next: ZoneMaster = {
         ...prev,
@@ -416,7 +415,10 @@ export function createMasterActions(get: () => DbState, set: (patch: Partial<DbS
       const prev = get().skuMasters[idx]
       const operator = currentOperator()
       const state = get()
-      if (cannotDisableTrace(prev, patch, prev.customerId, state.inventory)) {
+      if (
+        traceSwitchChanged(prev, patch) &&
+        traceSwitchLocked(prev.customerId, prev.code, state.inventory, state.inbounds)
+      ) {
         return { ok: false, errorKey: 'masterSku.error.traceLocked' }
       }
       const next: SkuMaster = {

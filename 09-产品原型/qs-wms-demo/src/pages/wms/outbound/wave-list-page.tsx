@@ -13,16 +13,20 @@ import { StatusTabs } from '@/components/biz/status-tabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { outboundWaveStatusMeta } from '@/config/status'
+import { useIsDomestic, usePickWorkInsight } from '@/hooks/use-doc-insight'
 import { useUrlListState } from '@/hooks/use-url-list-state'
 import { taskTotals, waveStatus } from '@/lib/outbound-derive'
-import { emptyWaveListFilters, matchWave } from '@/lib/outbound-list-match'
+import type { PickWorkInsight } from '@/lib/doc-insight'
+import { emptyWaveListFilters, matchWave, matchWork } from '@/lib/outbound-list-match'
 import { codeNameText } from '@/lib/typography'
 import { useDb, useLookups } from '@/mock/db'
+import { WaveSource } from './wave-source'
+import { WorkFilterItems, workColumns, workHidden } from './work-insight'
 import { useSettings } from '@/stores/settings'
 import type { OutboundWave } from '@/types/outbound'
 
 const STATUSES = ['RELEASED', 'COMPLETED', 'CANCELLED'] as const
-type Row = OutboundWave & { status: (typeof STATUSES)[number]; planned: number; picked: number }
+type Row = OutboundWave & { status: (typeof STATUSES)[number]; planned: number; picked: number; work: PickWorkInsight }
 
 /** 波次列表（波次前端Demo版PRD 第三节）：只读查询，组波入口在出库单列表 */
 export function OutboundWaveListPage() {
@@ -32,6 +36,9 @@ export function OutboundWaveListPage() {
   const waves = useDb((s) => s.outboundWaves)
   const tasks = useDb((s) => s.outboundPickTasks)
   const customers = useDb((s) => s.customers)
+  const channels = useDb((s) => s.channelMasters)
+  const workOf = usePickWorkInsight()
+  const domestic = useIsDomestic()
   const { customerCode, customerName } = useLookups()
   const list = useUrlListState(emptyWaveListFilters, STATUSES)
   const { draft, setDraft, listSearch } = list
@@ -46,10 +53,10 @@ export function OutboundWaveListPage() {
           if (status === 'ALLOCATED') return null
           const task = tasks.find((x) => x.no === w.taskNo)
           const qty = task ? taskTotals(task) : { planned: 0, picked: 0 }
-          return { ...w, status, planned: qty.planned, picked: qty.picked }
+          return { ...w, status, planned: qty.planned, picked: qty.picked, work: workOf(task ? [task] : [], w.members) }
         })
-        .filter((row): row is Row => row !== null),
-    [waves, tasks, warehouseCode, list.filters],
+        .filter((row): row is Row => row !== null && matchWork(row.work, list.filters)),
+    [waves, tasks, warehouseCode, list.filters, workOf],
   )
   const rows = useMemo(() => {
     const base = list.tab === 'ALL' ? filtered : filtered.filter((w) => w.status === list.tab)
@@ -70,6 +77,7 @@ export function OutboundWaveListPage() {
         meta: { align: 'right' },
         cell: ({ getValue }) => <Num value={getValue()} />,
       })
+    const work = workColumns(col, t, (w: Row) => w.work, channels)
     return col.columns([
       col.accessor('no', {
         header: t('outbound.ui.waveNo'),
@@ -85,12 +93,17 @@ export function OutboundWaveListPage() {
         header: t('common.status'),
         cell: ({ getValue }) => <StatusBadge meta={outboundWaveStatusMeta[getValue()]} />,
       }),
+      col.accessor('ruleCode', {
+        header: t('outbound.ui.waveSource'),
+        cell: ({ getValue }) => <WaveSource ruleCode={getValue()} />,
+      }),
       col.accessor('customerId', {
         header: t('outbound.ui.owner'),
         cell: ({ getValue }) => (
           <CodeName code={customerCode(getValue())} name={customerName(getValue())} className="max-w-52" />
         ),
       }),
+      ...work.order,
       col.accessor('taskNo', {
         header: t('outbound.ui.waveTask'),
         cell: ({ getValue }) => (
@@ -104,8 +117,10 @@ export function OutboundWaveListPage() {
         meta: { align: 'right' },
         cell: ({ getValue }) => <Num value={getValue()} />,
       }),
+      ...work.pick,
       qty('planned', t('outbound.ui.planned')),
       qty('picked', t('outbound.ui.pickedQty')),
+      ...work.people,
       col.accessor('createdAt', {
         header: t('outbound.ui.createdAt'),
         enableSorting: true,
@@ -113,7 +128,7 @@ export function OutboundWaveListPage() {
         cell: ({ getValue }) => <DateTime value={getValue()} />,
       }),
     ])
-  }, [customerCode, customerName, listSearch, navigate, t])
+  }, [customerCode, customerName, listSearch, navigate, t, channels])
 
   return (
     <PageContainer
@@ -151,11 +166,20 @@ export function OutboundWaveListPage() {
               options={customers.map((c) => ({ value: c.id, label: codeNameText(c.code, c.name) }))}
             />
           </FilterItem>
+          <WorkFilterItems draft={draft} onChange={setDraft} />
         </FilterBar>
       </Panel>
       <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <StatusTabs items={tabItems} value={list.tab} onChange={list.setTab} />
-        <DataTable className="flex-1" data={rows} columns={columns} getRowId={(w) => w.no} selectable={false} />
+        <DataTable
+          className="flex-1"
+          data={rows}
+          columns={columns}
+          getRowId={(w) => w.no}
+          selectable={false}
+          columnsKey={domestic ? 'wave-domestic' : 'wave-overseas'}
+          initialColumnVisibility={workHidden(domestic)}
+        />
       </Panel>
     </PageContainer>
   )

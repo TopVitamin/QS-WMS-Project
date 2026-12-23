@@ -1,3 +1,4 @@
+import { nowDate } from '@/lib/clock'
 import { deriveBalances } from './inventory-derive'
 import { openTask, taskOrderNos } from '@/mock/outbound-actions'
 import type {
@@ -279,7 +280,7 @@ export function shipCheck(order: OutboundOrder, db: ShipCheckDb) {
     order.type === 'B2C' &&
     db.outboundVerifications
       .filter((v) => v.orderNo === order.no && !v.deleted && v.lines.some((l) => l.effectiveQty > 0))
-      .some((v) => v.containerType !== 'PACKAGE' || !v.containerNo || !v.trackingNo || !v.weightKg)
+      .some((v) => v.containerType !== 'PACKAGE' || !v.containerNo || !v.trackingNo)
   const fbaVerifications = db.outboundVerifications.filter(
     (verification) =>
       verification.orderNo === order.no &&
@@ -402,18 +403,33 @@ export function shipCheck(order: OutboundOrder, db: ShipCheckDb) {
   }
 }
 
-export function orderAllocationTotals(s: Parameters<typeof deriveBalances>[0], order: OutboundOrder, now = new Date()) {
+/** 每个货主商品还能分配多少。列表一页几十行都要用，同一份业务数据、同一天只算一次 */
+const allocatableCache = new WeakMap<object, Map<string, Map<string, number>>>()
+
+function allocatableBySku(s: Parameters<typeof deriveBalances>[0], warehouseCode: string, now: Date) {
+  const cacheKey = `${warehouseCode}|${now.toISOString().slice(0, 13)}`
+  const cached = allocatableCache.get(s)?.get(cacheKey)
+  if (cached) return cached
+  const totals = new Map<string, number>()
+  for (const b of deriveBalances(s, warehouseCode, now)) {
+    const key = `${b.record.customerId}::${b.record.skuCode}`
+    totals.set(key, (totals.get(key) ?? 0) + b.allocatable)
+  }
+  const bySlot = allocatableCache.get(s) ?? new Map<string, Map<string, number>>()
+  bySlot.set(cacheKey, totals)
+  allocatableCache.set(s, bySlot)
+  return totals
+}
+
+export function orderAllocationTotals(s: Parameters<typeof deriveBalances>[0], order: OutboundOrder, now = nowDate()) {
   if (['SHIPPED', 'CANCELLED'].includes(order.status)) return { allocatable: 0, unallocated: 0 }
-  const balances = deriveBalances(s, order.warehouseCode, now)
+  const balances = allocatableBySku(s, order.warehouseCode, now)
   let allocatable = 0
   let waiting = 0
   for (const item of order.items) {
     const left = lineQty(order, item).waiting
-    const available = balances
-      .filter((b) => b.record.customerId === order.customerId && b.record.skuCode === item.skuCode)
-      .reduce((n, b) => n + b.allocatable, 0)
     waiting += left
-    allocatable += Math.min(left, Math.max(0, available))
+    allocatable += Math.min(left, Math.max(0, balances.get(`${order.customerId}::${item.skuCode}`) ?? 0))
   }
   return { allocatable, unallocated: Math.max(0, waiting - allocatable) }
 }

@@ -26,6 +26,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -65,6 +66,29 @@ export const createDataColumns = <TData extends RowData>() => createColumnHelper
 /** 与勾选列 th/td 的 width 一致；须覆盖 TableHead/TableCell 默认 px-3，避免与 pin:left 偏移错位 */
 const SELECT_WIDTH = 44
 
+const NO_HIDDEN_COLUMNS: Record<string, boolean> = {}
+const columnsStorageKey = (key: string) => `qs-wms-columns:${key}`
+
+function loadColumns(key?: string): Record<string, boolean> | undefined {
+  if (!key) return undefined
+  try {
+    const raw = localStorage.getItem(columnsStorageKey(key))
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function saveColumns(key: string | undefined, value: Record<string, boolean> | undefined) {
+  if (!key) return
+  try {
+    if (value) localStorage.setItem(columnsStorageKey(key), JSON.stringify(value))
+    else localStorage.removeItem(columnsStorageKey(key))
+  } catch {
+    // 存不下时只是不记住，不影响本次显示
+  }
+}
+
 interface DataTableProps<TData extends RowData> {
   data: TData[]
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -80,6 +104,8 @@ interface DataTableProps<TData extends RowData> {
   className?: string
   /** 列 id → false 表示默认隐藏（列设置仍可打开） */
   initialColumnVisibility?: Record<string, boolean>
+  /** 传入后记住用户勾选的列；换成另一个键时（如国内仓、海外仓切换）换一套默认列 */
+  columnsKey?: string
   /** 隐藏右上角列设置（收货作业台等固定列场景） */
   showColumnSettings?: boolean
   /** 关闭分页，一次展示全部行 */
@@ -101,6 +127,7 @@ export function DataTable<TData extends RowData>({
   pageSize = 20,
   className,
   initialColumnVisibility,
+  columnsKey,
   showColumnSettings = true,
   paginate = true,
   onRowClick,
@@ -110,6 +137,17 @@ export function DataTable<TData extends RowData>({
   const { t } = useTranslation()
   const toolbarSlot = useContext(TableToolbarSlotContext)
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
+  const defaultVisibility = initialColumnVisibility ?? NO_HIDDEN_COLUMNS
+  const [visibility, setVisibility] = useState(() => loadColumns(columnsKey) ?? defaultVisibility)
+  const [prevColumnsKey, setPrevColumnsKey] = useState(columnsKey)
+  if (prevColumnsKey !== columnsKey) {
+    setPrevColumnsKey(columnsKey)
+    setVisibility(loadColumns(columnsKey) ?? defaultVisibility)
+  }
+  const changeVisibility = (next: Record<string, boolean> | undefined) => {
+    setVisibility(next ?? defaultVisibility)
+    saveColumns(columnsKey, next)
+  }
 
   const allColumns = useMemo(() => {
     if (!selectable) return columns
@@ -152,11 +190,12 @@ export function DataTable<TData extends RowData>({
     data,
     getRowId,
     defaultColumn: { enableSorting: false },
-    state: { rowSelection },
+    state: { rowSelection, columnVisibility: visibility },
     onRowSelectionChange: setRowSelection,
+    onColumnVisibilityChange: (updater) =>
+      changeVisibility(typeof updater === 'function' ? updater(visibility) : updater),
     initialState: {
       pagination: { pageIndex: 0, pageSize: paginate ? pageSize : Math.max(data.length, 1) },
-      columnVisibility: initialColumnVisibility ?? {},
     },
     autoResetPageIndex: true,
   })
@@ -198,7 +237,7 @@ export function DataTable<TData extends RowData>({
           <Settings2 />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
+      <DropdownMenuContent align="end" className="w-60">
         <DropdownMenuLabel>{t('common.columns')}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {table
@@ -214,6 +253,19 @@ export function DataTable<TData extends RowData>({
               {c.columnDef.meta?.label ?? (typeof c.columnDef.header === 'string' ? c.columnDef.header : c.id)}
             </DropdownMenuCheckboxItem>
           ))}
+        {columnsKey && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={(e) => {
+                e.preventDefault()
+                changeVisibility(undefined)
+              }}
+            >
+              {t('insight.resetColumns')}
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -260,7 +312,12 @@ export function DataTable<TData extends RowData>({
           <div className="flex items-center gap-2">
             {toolbar}
             {selectable && selectedCount > 0 && (
-              <span className="text-xs text-muted-foreground">{t('common.selected', { count: selectedCount })}</span>
+              <span className="text-xs whitespace-nowrap text-muted-foreground">
+                {t('common.selected', { count: selectedCount })}
+                <button type="button" className="ml-2 text-primary hover:underline" onClick={() => setRowSelection({})}>
+                  {t('common.clearSelection')}
+                </button>
+              </span>
             )}
             {showColumnSettings && columnSettings}
           </div>,

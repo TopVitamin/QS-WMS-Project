@@ -43,6 +43,7 @@ export function documentPath(no?: string): string | undefined {
     RK: '/wms/inbound/orders',
     IB: '/wms/inbound/orders',
     PA: '/wms/inbound/putaway',
+    RT: '/wms/returns/orders',
     OB: '/wms/outbound/orders',
     WV: '/wms/outbound/waves',
     PK: '/wms/outbound/pick-tasks',

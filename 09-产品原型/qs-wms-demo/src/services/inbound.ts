@@ -1,5 +1,6 @@
 import { lineUnreceivedQty, recomputeInboundOrder, syncInboundPutawayFromOrders } from '@/lib/inbound-derive'
 import { useDb, type DbState } from '@/mock/db'
+import type { ActionResult } from './types'
 import type { Customer, InboundOrder, InboundOrderStatus } from '@/types/wms'
 
 const RECEIVABLE_STATUSES: InboundOrderStatus[] = ['PENDING_RECEIVE', 'RECEIVING', 'PUTAWAYING']
@@ -32,10 +33,6 @@ export function listReceivableInbounds(warehouseCode: string, db: Pick<DbState, 
       o.items.some((i) => remainInboundItemQty(i) > 0),
   )
 }
-
-type ActionResult =
-  | { ok: true }
-  | { ok: false; errorKey: string; params?: Record<string, string | number> }
 
 export function confirmReceiptClose(inboundNo: string, operator = 'admin'): ActionResult {
   return useDb.getState().confirmReceiptClose(inboundNo, operator)

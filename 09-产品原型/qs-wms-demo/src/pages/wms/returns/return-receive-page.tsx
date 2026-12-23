@@ -482,7 +482,7 @@ export function ReturnReceivePage() {
               return (
                 <Section
                   key={line.lineNo}
-                  title={`${line.originalPackageNo ? `${t('return.receive.originalPackage')} ${line.originalPackageNo} · ` : ''}${line.skuCode} · ${skuLabel(line.skuCode)}`}
+                  title={`${line.originalPackageNo ? `${t('return.receive.originalPackage')} ${line.originalPackageNo} · ` : ''}${line.skuCode} · ${skuLabel(line.skuCode)}${master?.primaryBarcode ? ` · ${master.primaryBarcode}` : ''}`}
                   extra={
                     dirty ? (
                       <Button variant="ghost" size="sm" onClick={() => cleanDraft(line.lineNo)}>

@@ -1,5 +1,5 @@
 import type { PutawayOrder, PutawayPlanLine } from '@/types/inbound'
-import { effectiveAllowMixedLot } from '@/lib/location-master'
+import { locationPolicyIssue, type LocationPolicyIssue } from '@/lib/location-policy'
 import type { InventoryRecord, Location, LocationMaster, ProductFormFactor, SkuMaster } from '@/types/wms'
 import { compareLocation } from './outbound-pick-route'
 import { countingStocktake } from './stocktake-freeze'
@@ -50,6 +50,19 @@ export function isFullyRecorded(order: PutawayOrder): boolean {
 /** 已上架数量：只统计已提交的整张上架单，不能用已录代替（上架单主PRD 第二节） */
 export function submittedQty(order: PutawayOrder): number {
   return order.status === 'COMPLETED' ? planQty(order) : 0
+}
+
+/**
+ * 某应上架行还没提交上架的数量。已保存未提交不算上架，应上架明细继续保留；
+ * 整单提交后全部为 0，应上架明细清空。
+ */
+export function pendingSubmitQty(order: PutawayOrder, planLineNo: number): number {
+  const planLine = order.planLines.find((l) => l.lineNo === planLineNo)
+  if (!planLine) return 0
+  const submitted = order.actualLines
+    .filter((line) => line.submitted && line.planLineNo === planLineNo)
+    .reduce((sum, line) => sum + line.qty, 0)
+  return Math.max(0, planLine.planQty - submitted)
 }
 
 /** 上架单去重商品数（列表 SKU 数列） */
@@ -156,6 +169,14 @@ function formFitsLocation(
   return !productForm || !location?.productForms.length || location.productForms.includes(productForm)
 }
 
+const POLICY_ERRORS: Record<LocationPolicyIssue, string> = {
+  BATTERY_REQUIRED: 'pdaPutaway.error.batteryZoneRequired',
+  BATTERY_RESERVED: 'pdaPutaway.error.batteryZoneReserved',
+  MIXED_QUALITY: 'pdaPutaway.error.mixedQuality',
+  MIXED_SKU: 'pdaPutaway.error.mixedSku',
+  MIXED_LOT: 'pdaPutaway.error.batchMismatch',
+}
+
 /** 目标货位校验；通过返回 null，否则返回文案 key（上架单主PRD 第三节、PDA 上架 PRD §4） */
 export function validatePutawayLocation(
   order: PutawayOrder,
@@ -218,32 +239,20 @@ export function validatePutawayLocation(
   const skuMaster = line
     ? ctx.skuMasters?.find((candidate) => candidate.customerId === order.customerId && candidate.code === line.skuCode)
     : undefined
-  const isBattery = skuMaster?.isBattery === true
-  if (line) {
-    if (isBattery && zone?.batteryAllowed !== true) return 'pdaPutaway.error.batteryZoneRequired'
-    if (!isBattery && zone?.batteryAllowed === true) return 'pdaPutaway.error.batteryZoneReserved'
-  }
-  if (zone?.allowMixedQuality !== true && rows.some((row) => row.qualityType !== order.qualityType)) {
-    return 'pdaPutaway.error.mixedQuality'
-  }
-  const allowMixedSku = zone?.allowMixedSku ?? location.type !== 'PICK'
-  if (line && !allowMixedSku && rows.some((row) => row.skuCode !== line.skuCode)) {
-    return 'pdaPutaway.error.mixedSku'
-  }
-  const allowMixedLot = effectiveAllowMixedLot(master, zone)
-  if (
-    line &&
-    skuMaster?.batchEnabled &&
-    !allowMixedLot &&
-    rows.some(
-      (row) =>
-        row.customerId === order.customerId &&
-        row.skuCode === line.skuCode &&
-        (row.batchNo ?? '') !== (line.batchNo ?? ''),
-    )
-  ) {
-    return 'pdaPutaway.error.batchMismatch'
-  }
+  const policy = locationPolicyIssue({
+    goods: {
+      customerId: order.customerId,
+      skuCode: line?.skuCode,
+      qualityType: order.qualityType,
+      batchNo: line?.batchNo,
+    },
+    master,
+    zone,
+    locationType: location.type,
+    skuMaster,
+    rows,
+  })
+  if (policy) return POLICY_ERRORS[policy]
 
   const frozen = ctx.inventory.some(
     (row) =>

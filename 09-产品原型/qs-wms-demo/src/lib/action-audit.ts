@@ -1,3 +1,4 @@
+import { nowIso } from '@/lib/clock'
 import type { DbState } from '@/mock/db'
 import type { AuditLog } from '@/types/wms'
 import type { ReturnMessage } from '@/types/return'
@@ -232,7 +233,7 @@ export function withActionAudit(actions: DbState, get: () => DbState, set: (patc
         result?.ok !== undefined &&
         !(name === 'inventoryAction' && input.type === 'PROCESS_EXPIRED_CONVERSIONS' && result.ok)
       )
-        newLogs = [{ ...base, id: uid(), createdAt: new Date().toISOString() }]
+        newLogs = [{ ...base, id: uid(), createdAt: nowIso() }]
       const enriched = newLogs.map((log): AuditLog => {
         if (log.module && log.result) return log // nested actions already captured their own context
         const obj =
@@ -280,7 +281,7 @@ export function withActionAudit(actions: DbState, get: () => DbState, set: (patc
         const order = after.returnOrders.find((o) => o.returnNo === returnNo)
         const message: ReturnMessage = {
           id: `RT-MSG-${uid()}`,
-          at: new Date().toISOString(),
+          at: nowIso(),
           action:
             name === 'cancelReturnOrder' ? 'CANCEL' : name === 'mockReturnForecast' ? 'CREATE' : 'DELIVERY_FAILED',
           status: result.ok ? 'ACCEPTED' : 'REJECTED',

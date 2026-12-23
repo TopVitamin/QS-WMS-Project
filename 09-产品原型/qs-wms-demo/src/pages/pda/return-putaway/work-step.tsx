@@ -64,7 +64,7 @@ function ReturnStopWorkspace({
   const to = nav.param('to')
   const { current, next } = currentAndNextStop(stops, at)
   /** 扫过目标库位才算到站；目标可以不是建议库位 */
-  const arrived = Boolean(to) && at === current.location
+  const arrived = Boolean(to) && (at ?? '') === current.location
   const target = arrived ? to! : current.location
   const count = flow.countOf(putback)
   const countLine = count ? current.lines.find((l) => l.id === count.lineId) : undefined
@@ -107,7 +107,7 @@ function ReturnStopWorkspace({
     const liveStops = putbackStops(live)
     const { at: liveAt, to: liveTo } = arrivalRef.current
     const stop = currentAndNextStop(liveStops, liveAt)
-    const isArrived = Boolean(liveTo) && stop.current?.location === liveAt
+    const isArrived = Boolean(liveTo) && stop.current?.location === (liveAt ?? '')
     const liveCount = flow.liveCountOf(putback.no)
     const onStop = liveCount && stop.current?.lines.some((l) => l.id === liveCount.lineId)
     return {
@@ -204,6 +204,15 @@ function ReturnStopWorkspace({
       if (s.pending && location.code !== s.target) return fail(pendingError(s))
       setSelectedId(undefined)
       const stop = s.stops.find((x) => x.location === location.code)
+      /** 本站全是良品或全是不良品时，扫到库位就能判断放不放得，不用等数完才报错 */
+      const goods = (stop ?? here).lines
+      if (goods.every((l) => (l.qualityType === 'DEFECTIVE') !== location.defect))
+        return fail(
+          t(location.defect ? 'outbound.error.returnGoodToDefect' : 'outbound.error.returnDefectOnly', {
+            sku: goods[0].skuCode,
+            location: location.code,
+          }),
+        )
       arrive({ at: stop ? stop.location : here.location, to: location.code })
       return stop
         ? ok(t('outbound.pdaReturn.okArrived', { location: location.code }))

@@ -6,6 +6,7 @@ import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DocNo, Empty, Num } from '@/components/biz/display'
+import { ProductCell } from '@/components/biz/product-cell'
 import { FormField, FormGrid } from '@/components/biz/form-field'
 import { OptionSelect } from '@/components/biz/option-select'
 import { DetailOverview, DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
@@ -246,7 +247,7 @@ function EntryWorkspace({ putback }: { putback: OutboundPutback }) {
                   label={t('outbound.ui.target')}
                   required
                   hint={
-                    line && draft.location.trim().toUpperCase() !== line.suggestedLocation ? (
+                    line?.suggestedLocation && draft.location.trim().toUpperCase() !== line.suggestedLocation ? (
                       <ActionLink onClick={() => setDraft({ ...draft, location: line.suggestedLocation })}>
                         {t('outbound.entry.useSuggestion', { location: line.suggestedLocation })}
                       </ActionLink>
@@ -338,7 +339,10 @@ function EntryTabs({
       col.accessor('lineNo', { header: t('outbound.ui.lineNo'), meta: { align: 'right' } }),
       col.accessor('skuCode', {
         header: t('outbound.ui.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue())?.name} className="max-w-64" />,
+        cell: ({ getValue }) => {
+          const master = sku(getValue(), putback.customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor('qualityType', {
         header: t('outbound.ui.quality'),
@@ -347,7 +351,7 @@ function EntryTabs({
       col.accessor('batchNo', { header: t('outbound.ui.batch'), cell: ({ getValue }) => getValue() || <Empty /> }),
       col.accessor('suggestedLocation', {
         header: t('outbound.ui.suggested'),
-        cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
+        cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
       }),
       col.accessor('qty', {
         header: t('outbound.ui.expected'),
@@ -382,7 +386,7 @@ function EntryTabs({
         ),
       }),
     ])
-  }, [onPick, sku, t])
+  }, [onPick, sku, t, putback.customerId])
 
   const placementColumns = useMemo(() => {
     const col = createDataColumns<PlacementRow>()
@@ -390,7 +394,10 @@ function EntryTabs({
       col.accessor('planLineNo', { header: t('outbound.ui.planLineNo'), meta: { align: 'right' } }),
       col.accessor('skuCode', {
         header: t('outbound.ui.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue())?.name} className="max-w-64" />,
+        cell: ({ getValue }) => {
+          const master = sku(getValue(), putback.customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor('location', {
         header: t('outbound.ui.target'),
@@ -424,7 +431,7 @@ function EntryTabs({
         ),
       }),
     ])
-  }, [onRedo, sku, t])
+  }, [onRedo, sku, t, putback.customerId])
 
   return (
     <DetailTabs

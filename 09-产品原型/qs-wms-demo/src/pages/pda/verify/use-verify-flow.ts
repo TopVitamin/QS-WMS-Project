@@ -1,9 +1,10 @@
+import { compareByDue } from '@/lib/fulfillment'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useConfirm } from '@/hooks/use-confirm'
 import { usePdaStep } from '@/hooks/use-pda-step'
 import { resolveInboundSkuScan } from '@/lib/inbound-receive'
-import { defaultVerifySession, normalizeVerifySession, toVerifyQty, verifyRows } from '@/lib/outbound-verify'
+import { defaultVerifySession, normalizeVerifySession, canVerifyNow, verifyRows } from '@/lib/outbound-verify'
 import { beep } from '@/lib/scan-beep'
 import { useDb, useLookups } from '@/mock/db'
 import { pdaSessionKey, usePdaOutboundSession } from '@/stores/pda-outbound-session'
@@ -12,8 +13,6 @@ import type { WebVerifySession } from '@/stores/web-verify-session'
 import type { OutboundCommand, OutboundOrder } from '@/types/outbound'
 
 export const VERIFY_STEPS = ['list', 'scan', 'pack'] as const
-
-const live = (o: OutboundOrder) => o.status !== 'SHIPPED' && o.status !== 'CANCELLED'
 
 /**
  * PDA 复核各步共用的数据与动作（《PDA复核前端Demo版PRD》）：按原单逐件扫商品或序列号计数，
@@ -36,11 +35,11 @@ export function useVerifyFlow() {
   const setVerify = usePdaOutboundSession((s) => s.setVerify)
 
   const verifiable = useCallback(
-    (o: OutboundOrder) => o.warehouseCode === warehouseCode && live(o) && toVerifyQty(o) > 0,
+    (o: OutboundOrder) => o.warehouseCode === warehouseCode && canVerifyNow(o),
     [warehouseCode],
   )
   const openOrders = useMemo(
-    () => orders.filter(verifiable).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    () => orders.filter(verifiable).sort(compareByDue),
     [orders, verifiable],
   )
   const findOrder = useCallback(

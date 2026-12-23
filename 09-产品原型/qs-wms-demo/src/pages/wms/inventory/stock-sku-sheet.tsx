@@ -17,7 +17,9 @@ import {
   qualityMeta,
   serialStatusMeta,
 } from '@/config/status'
+import { useNow } from '@/hooks/use-now'
 import { isLiveOutbound, type BalanceRow, type SerialRow, type SkuStockRow } from '@/lib/inventory-derive'
+import { stockAgeDays, type SkuStockInsight } from '@/lib/stock-insight'
 import { ledgerNumbers } from '@/lib/inventory-ledger'
 import { sortLedger } from '@/lib/inventory-list-match'
 import { useDb, useLookups } from '@/mock/db'
@@ -48,15 +50,18 @@ export function StockSkuSheet({
   row,
   balances,
   serials,
+  insightOf,
   onClose,
 }: {
   row?: SkuStockRow
   balances: BalanceRow[]
   serials: SerialRow[]
+  insightOf: (row: SkuStockRow) => SkuStockInsight
   onClose: () => void
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const nowMs = useNow(60_000).getTime()
   const { sku, customerCode, customerName } = useLookups()
   const orders = useDb((s) => s.outboundOrders)
   const tasks = useDb((s) => s.outboundPickTasks)
@@ -185,6 +190,11 @@ export function StockSkuSheet({
         header: t('inventory.location'),
         cell: ({ row: r }) => <LocationCode code={r.original.record.locationCode} usage={r.original.usage} />,
       }),
+      col.accessor((b) => b.record.wmsBatchNo ?? '', {
+        id: 'wmsBatch',
+        header: t('inventory.wmsBatchNo'),
+        cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
+      }),
       col.accessor((b) => b.record.batchNo ?? '', {
         id: 'batch',
         header: t('inventory.batch'),
@@ -291,6 +301,8 @@ export function StockSkuSheet({
       </DetailSheet>
     )
 
+  const insight = insightOf(row)
+  const age = stockAgeDays(insight.oldestInboundAt, nowMs)
   const viewLogs = () =>
     navigate(
       `/wms/inventory/logs?customerId=${row.customerId}&sku=${encodeURIComponent(row.skuCode)}&quality=${row.qualityType}`,
@@ -329,7 +341,14 @@ export function StockSkuSheet({
             <CodeName code={customerCode(row.customerId)} name={customerName(row.customerId)} />
           </DescriptionItem>
           <DescriptionItem label={t('inventory.sku')}>
-            <CodeName code={row.skuCode} name={sku(row.skuCode)?.name} />
+            <CodeName code={row.skuCode} name={sku(row.skuCode, row.customerId)?.name} />
+          </DescriptionItem>
+          <DescriptionItem label={t('masterSku.primaryBarcode')}>
+            {sku(row.skuCode, row.customerId)?.barcode ? (
+              <BizCode>{sku(row.skuCode, row.customerId)?.barcode}</BizCode>
+            ) : (
+              <Empty />
+            )}
           </DescriptionItem>
           <DescriptionItem label={t('inventory.quality')}>
             <TagLabel meta={qualityMeta[row.qualityType]} />
@@ -360,6 +379,34 @@ export function StockSkuSheet({
           </DescriptionItem>
           <DescriptionItem label={t('inventory.availableQty')}>
             <AvailableQty value={row.available} />
+          </DescriptionItem>
+        </Descriptions>
+      </Section>
+      <Section title={t('insight.sectionIncoming')}>
+        <Descriptions columns={4}>
+          <DescriptionItem label={t('insight.inTransit')}>
+            <Num value={insight.inTransit} />
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.toReceive')}>
+            <Num value={insight.toReceive} />
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.receivingStaging')}>
+            <Num value={insight.receivingStaging} />
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.shippingStaging')}>
+            <Num value={insight.shippingStaging} />
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.inContainers')}>
+            <Num value={insight.inContainers} />
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.loose')}>
+            <Num value={insight.loose} />
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.containerCountShort')}>
+            <Num value={insight.containers} />
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.stockAge')}>
+            {age === undefined ? <Empty /> : t('insight.days', { count: age })}
           </DescriptionItem>
         </Descriptions>
       </Section>

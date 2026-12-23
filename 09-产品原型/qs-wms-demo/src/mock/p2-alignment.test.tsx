@@ -179,8 +179,8 @@ it('D34 库位提示仅编码，中英文不暗示独立名称', () => {
   mount(<StockPage />, '/?view=balance')
   expect(screen.getByPlaceholderText('库位编码')).toBeTruthy()
 })
-it('D35 三种到货方式覆盖种子，拒绝 OTHER 和未知值', () => {
-  expect(INBOUND_ARRIVAL_METHODS).toEqual(['CONTAINER', 'LTL', 'EXPRESS'])
+it('D35 四种到货方式（国内仓加卡车）覆盖种子，拒绝 OTHER 和未知值', () => {
+  expect(INBOUND_ARRIVAL_METHODS).toEqual(['CONTAINER', 'TRUCK', 'LTL', 'EXPRESS'])
   const db = useDb.getState()
   const count = db.inbounds.length
   expect(

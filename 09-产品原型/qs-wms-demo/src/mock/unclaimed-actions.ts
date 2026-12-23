@@ -1,3 +1,4 @@
+import { nowIso } from '@/lib/clock'
 import { nextDocNo } from '@/lib/doc-no'
 import { parseCodeLines } from '@/lib/unclaimed'
 import type { UnclaimedRecord } from '@/types/inbound'
@@ -41,7 +42,7 @@ export function applyRegisterUnclaimed(state: SeedData, input: RegisterUnclaimed
     return { ok: false, errorKey: 'error.qtyInvalid' }
   }
 
-  const ts = new Date().toISOString()
+  const ts = nowIso()
   const record: UnclaimedRecord = {
     registerNo: nextDocNo('UG', records.map((r) => r.registerNo), ts),
     status: 'HOLDING',

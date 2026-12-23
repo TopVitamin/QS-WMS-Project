@@ -1,3 +1,4 @@
+import { nowIso } from '@/lib/clock'
 import { stocktakeFreezeIssue } from '@/lib/stocktake-freeze'
 import { warehouseSerialStocks, serialStockId, updateSerialStocks } from '@/lib/serial-stock'
 import { nextDocNo } from '@/lib/doc-no'
@@ -8,7 +9,7 @@ import {
   recommendLocationsForPutawayPlanLines,
   type PutawayRuleEngineContext,
 } from '@/lib/putaway-rule-engine'
-import { receiptContainerIssue, upsertReceivingContainers } from './container-actions'
+import { receiptContainerIssue, settleReceivedContainers } from './container-actions'
 import { balanceLog } from '@/lib/inventory-ledger'
 import { recomputeReturnOrder, returnLineUnreceived, sumReturnLines } from '@/lib/return-derive'
 import type { PutawayOrder, PutawayPlanLine } from '@/types/inbound'
@@ -220,6 +221,8 @@ export function applyReturnReceipt(
     containers: ReturnReceiptContainerInput[]
     operator: string
   },
+  /** 业务发生时间；页面不传，演示种子按固定时间回放时传入 */
+  at = nowIso(),
 ): ActionResult & { patch?: Partial<SeedData> } {
   const order = state.returnOrders.find((o) => o.returnNo === input.returnNo)
   if (!order) return { ok: false, errorKey: 'return.error.notFound' }
@@ -393,7 +396,6 @@ export function applyReturnReceipt(
     }
   }
 
-  const at = new Date().toISOString()
   const stagingLocation =
     state.warehouseMasters.find((w) => w.code === order.warehouseCode)?.receivingStagingLocation ?? 'STAGE-IN-01'
   const receiptNo = nextDocNo(
@@ -532,10 +534,10 @@ export function applyReturnReceipt(
 
   let putawayOrders = state.putawayOrders
   /** 先建档/更新本次退货容器，再计算上架规则 */
-  const nextContainers = upsertReceivingContainers(state.containers ?? [], {
+  const nextContainers = settleReceivedContainers(state.containers ?? [], {
     warehouseCode: order.warehouseCode,
     customerId: order.customerId,
-    containerNos: containers.map((c) => c.containerNo).filter((no): no is string => Boolean(no)),
+    groups: containers,
     operator: input.operator,
     at,
   })
@@ -620,7 +622,7 @@ export function applyReturnReceiptClose(
   if (sumReturnLines(order, (line) => line.receivedQty) <= 0) {
     return { ok: false, errorKey: 'return.error.receiptCloseZeroBlocked' }
   }
-  const at = new Date().toISOString()
+  const at = nowIso()
   const updated = recomputeReturnOrder({
     ...order,
     receiveClosedBy: input.operator,
@@ -664,7 +666,7 @@ export function applyDeliveryFailedReturn(
   )
   if (active) return { ok: true, returnNo: active.returnNo }
 
-  const at = new Date().toISOString()
+  const at = nowIso()
   const returnNo = nextDocNo(
     'RT',
     state.returnOrders.map((o) => o.returnNo),

@@ -5,6 +5,8 @@ import { PdaFooter, PdaHeader } from '@/components/pda/pda-header'
 import { QtyStepper } from '@/components/pda/qty-stepper'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { nowIso } from '@/lib/clock'
+import { inboundExpiryIssue, warehouseLocalDate } from '@/lib/inventory-derive'
 import { beep } from '@/lib/scan-beep'
 import { completeExpiryDatePair, updateExpiryDatePair } from '@/lib/expiry-date'
 import { usePdaScanListener } from '@/hooks/use-pda-scan-listener'
@@ -157,6 +159,16 @@ function LineEditor({
       savedDraft.productionDate > savedDraft.expiryDate
     ) {
       flow.failScan(t('inbound.receive.dateOrderInvalid'))
+      return
+    }
+    /** 效期准入在录入当场就提示，不等整单提交；提交时动作会再核对一次 */
+    const admission = inboundExpiryIssue(
+      rejectOnly ? undefined : savedDraft.expiryDate,
+      master,
+      warehouseLocalDate(flow.warehouse.timezone, new Date(nowIso())),
+    )
+    if (admission) {
+      flow.failScan(t('inbound.receive.expiryBelowInboundDays', { sku: item.skuCode, ...admission }))
       return
     }
     if (master?.snEnabled) {

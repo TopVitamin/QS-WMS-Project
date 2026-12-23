@@ -1,6 +1,7 @@
 import { countingStocktake, stocktakeFreezeIssue } from './stocktake-freeze'
 import { warehouseSerialStocks, serialStockId } from './serial-stock'
 import { stagingLocationCode } from '@/lib/inbound-derive'
+import { stockPolicyIssue, zoneDisabled, type LocationPolicyIssue } from './location-policy'
 import type { SeedData } from '@/mock/seed'
 import type { InventoryCount, StockMove, StocktakeLine, StocktakeSku } from '@/types/inventory'
 import type { OutboundStatus, SkuAllocationControl } from '@/types/outbound'
@@ -102,19 +103,29 @@ export function occupiedByOtherOwner(
   )
 }
 
-export type MoveTargetIssue = 'TARGET' | 'SAME' | 'QUALITY' | 'OCCUPIED'
+export type MoveTargetIssue = 'TARGET' | 'SAME' | 'QUALITY' | 'OCCUPIED' | LocationPolicyIssue
 
 /**
  * 移库目标库位校验（移库作业主PRD 第二节）：启用的存储、拣货或不良隔离库位，不是源位，品质与库位用途相符，
- * 没有其他货主占用。PDA 扫目标位时先查，提交时动作逐行按同一规则再查。
+ * 没有其他货主占用，并符合所在库区的带电与混放策略（与上架同一套）。PDA 扫目标位时先查，提交时动作逐行按同一规则再查。
  */
 export function moveTargetIssue(
-  s: Pick<SeedData, 'locations' | 'locationMasters' | 'inventory' | 'putawayOrders' | 'outboundPutbacks'>,
-  r: Pick<InventoryRecord, 'warehouseCode' | 'customerId' | 'locationCode' | 'qualityType'>,
+  s: Pick<
+    SeedData,
+    | 'locations'
+    | 'locationMasters'
+    | 'zoneMasters'
+    | 'skuMasters'
+    | 'inventory'
+    | 'putawayOrders'
+    | 'outboundPutbacks'
+  >,
+  r: Pick<InventoryRecord, 'warehouseCode' | 'customerId' | 'locationCode' | 'qualityType' | 'skuCode' | 'batchNo'>,
   targetCode: string,
 ): MoveTargetIssue | undefined {
   const target = locationInfo(s, r.warehouseCode, targetCode)
   if (!target?.enabled || !isWorkLocation(target.usage)) return 'TARGET'
+  if (zoneDisabled(s, r.warehouseCode, target.code)) return 'TARGET'
   if (target.code === r.locationCode) return 'SAME'
   if ((target.usage === 'DEFECT') !== (r.qualityType === 'DEFECTIVE')) return 'QUALITY'
   if (occupiedByOtherOwner(s, r.warehouseCode, target.code, r.customerId)) return 'OCCUPIED'
@@ -125,7 +136,7 @@ export function moveTargetIssue(
     )
   )
     return 'OCCUPIED'
-  return undefined
+  return stockPolicyIssue(s, r, target.code)
 }
 
 /** 仓库当地日期 YYYY-MM-DD；效期判断按业务所属仓库，切换展示时区不改变结果 */
@@ -156,6 +167,17 @@ export function expiryLevel(
   if (daysLeft < (master.expiredDays ?? 0)) return 'EXPIRED'
   if (daysLeft < (master.nearExpiryDays ?? 0)) return 'NEAR'
   return 'NORMAL'
+}
+
+/** 收货准入：剩余保质期（天）小于允许入库天数的只能拒收，等于时可收；没配天数不拦（入库业务设计 6.2） */
+export function inboundExpiryIssue(
+  expiryDate: string | undefined,
+  master: Pick<SkuMaster, 'expiryEnabled' | 'inboundDays'> | undefined,
+  today: string,
+): { left: number; min: number } | undefined {
+  if (!master?.expiryEnabled || !expiryDate || master.inboundDays == null) return undefined
+  const left = Math.round((Date.parse(expiryDate.slice(0, 10)) - Date.parse(today)) / 86_400_000)
+  return left < master.inboundDays ? { left, min: master.inboundDays } : undefined
 }
 
 type DeriveState = Pick<

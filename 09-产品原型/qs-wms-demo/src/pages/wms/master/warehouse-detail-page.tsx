@@ -48,11 +48,14 @@ export function WarehouseDetailPage() {
             <BizCode>{warehouse.code}</BizCode>
           </DescriptionItem>
           <DescriptionItem label={t('masterWarehouse.name')}>{warehouse.name}</DescriptionItem>
+          <DescriptionItem label={t('masterWarehouse.kind')}>
+            {t(`masterWarehouse.kindOption.${warehouse.kind}`)}
+          </DescriptionItem>
           <DescriptionItem label={t('masterWarehouse.timezone')}>
             <BizCode>{warehouse.timezone}</BizCode>
           </DescriptionItem>
           <DescriptionItem label={t('masterWarehouse.currency')}>{warehouse.currency}</DescriptionItem>
-          <DescriptionItem label={t('masterWarehouse.remark')} className="col-span-full xl:col-span-3">
+          <DescriptionItem label={t('masterWarehouse.remark')} className="col-span-full">
             {warehouse.remark || <Empty />}
           </DescriptionItem>
         </Descriptions>

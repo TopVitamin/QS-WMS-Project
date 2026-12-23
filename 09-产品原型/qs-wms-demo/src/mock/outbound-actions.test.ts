@@ -87,13 +87,17 @@ function verify(s: SeedData, no: string) {
   const isWholesale = order.type === 'WHOLESALE'
   const containerNo = isFba ? `BOX-${no}` : isWholesale ? '' : `PKG-${no}`
   if (isFba && !s.containers.some((c) => c.warehouseCode === order.warehouseCode && c.containerNo === containerNo)) {
-    const created = createContainerAction(s, {
-      warehouseCode: order.warehouseCode,
-      customerId: order.customerId,
-      containerNo,
-      containerType: 'CARTON',
-      source: 'OUTBOUND_PACK',
-    }, 'tester')
+    const created = createContainerAction(
+      s,
+      {
+        warehouseCode: order.warehouseCode,
+        customerId: order.customerId,
+        containerNo,
+        containerType: 'CARTON',
+        source: 'OUTBOUND_PACK',
+      },
+      'tester',
+    )
     expect(created.ok).toBe(true)
     Object.assign(s, created.patch)
   }
@@ -116,14 +120,22 @@ function total(s: SeedData) {
 describe('outbound inventory contract', () => {
   it('fresh seed binds FBA review to a registered owner carton and preserves unused cartons', () => {
     const s = createSeedData()
-    const reviews = s.outboundVerifications.filter((v) => s.outboundOrders.find((o) => o.no === v.orderNo)?.type === 'FBA')
+    const reviews = s.outboundVerifications.filter(
+      (v) => s.outboundOrders.find((o) => o.no === v.orderNo)?.type === 'FBA',
+    )
     expect(reviews.length).toBeGreaterThan(0)
     for (const review of reviews) {
       const order = s.outboundOrders.find((o) => o.no === review.orderNo)!
       expect(review).toMatchObject({ method: 'PACK', containerType: 'BOX', weightKg: undefined })
-      const container = s.containers.find((c) => c.warehouseCode === order.warehouseCode && c.containerNo === review.containerNo)!
-      expect(container)
-        .toMatchObject({ customerId: order.customerId, containerType: 'CARTON', status: 'OUTBOUND', createdBy: 'seed' })
+      const container = s.containers.find(
+        (c) => c.warehouseCode === order.warehouseCode && c.containerNo === review.containerNo,
+      )!
+      expect(container).toMatchObject({
+        customerId: order.customerId,
+        containerType: 'CARTON',
+        status: 'OUTBOUND',
+        createdBy: 'seed',
+      })
       expect(container.createdAt <= container.updatedAt).toBe(true)
     }
     expect(s.containers.find((c) => c.containerNo === 'BOX-OB-20261015-0003')).toMatchObject({ status: 'IDLE' })
@@ -147,15 +159,17 @@ describe('outbound inventory contract', () => {
     if (invalid === 'type') container.containerType = 'PALLET'
     if (invalid === 'status') container.status = 'DISABLED'
     const before = structuredClone(s)
-    expect(act(s, {
-      type: 'VERIFY',
-      no,
-      method: 'PACK',
-      containerType: invalid === 'package' ? 'PACKAGE' : 'BOX',
-      containerNo: review.containerNo,
-      weightKg: invalid === 'weight' ? 0.4 : undefined,
-      lines: [{ assignmentId: review.lines[0].assignmentId, qty: 1, serialNos: [] }],
-    })).toMatchObject({ ok: false, errorKey })
+    expect(
+      act(s, {
+        type: 'VERIFY',
+        no,
+        method: 'PACK',
+        containerType: invalid === 'package' ? 'PACKAGE' : 'BOX',
+        containerNo: review.containerNo,
+        weightKg: invalid === 'weight' ? 0.4 : undefined,
+        lines: [{ assignmentId: review.lines[0].assignmentId, qty: 1, serialNos: [] }],
+      }),
+    ).toMatchObject({ ok: false, errorKey })
     expect(s).toEqual(before)
   })
   it('SN wave cancellation keeps the other order and supports split return placements without moving drafts', () => {
@@ -281,17 +295,31 @@ describe('outbound inventory contract', () => {
   it('allocates by pick sequence, not location code, when expiry is the same', () => {
     const s = fixture()
     const [early, late] = s.locationMasters
-      .filter((l) => l.warehouseCode === 'US-LA-01' && l.status === 'ENABLED' && ['PICK', 'STORAGE'].includes(l.zoneType))
+      .filter(
+        (l) => l.warehouseCode === 'US-LA-01' && l.status === 'ENABLED' && ['PICK', 'STORAGE'].includes(l.zoneType),
+      )
       .sort((a, b) => a.code.localeCompare(b.code, 'en', { numeric: true }))
     early.pickSequence = 9
     late.pickSequence = 1
     early.putawaySequence = 1
     late.putawaySequence = 9
-    const rows = s.inventory.filter((r) => r.qualityType === 'GOOD' && r.customerId === 'C10028' && r.skuCode === 'CABLE-01')
+    const rows = s.inventory.filter(
+      (r) => r.qualityType === 'GOOD' && r.customerId === 'C10028' && r.skuCode === 'CABLE-01',
+    )
     s.inventory = s.inventory.filter((r) => !rows.includes(r) || r === rows[0])
-    const base = { ...rows[0], onHandQty: 5, lockedQty: 0, allocatedQty: 0, expiryDate: undefined, serialNos: undefined }
+    const base = {
+      ...rows[0],
+      onHandQty: 5,
+      lockedQty: 0,
+      allocatedQty: 0,
+      expiryDate: undefined,
+      serialNos: undefined,
+    }
     s.inventory = s.inventory.filter((r) => r !== rows[0])
-    s.inventory.push({ ...base, id: 'INV-SEQ-EARLY', locationCode: early.code }, { ...base, id: 'INV-SEQ-LATE', locationCode: late.code })
+    s.inventory.push(
+      { ...base, id: 'INV-SEQ-EARLY', locationCode: early.code },
+      { ...base, id: 'INV-SEQ-LATE', locationCode: late.code },
+    )
     const no = create(s)
     ok(s, { type: 'ALLOCATE', no })
     const lines = s.outboundPickTasks.flatMap((t) => t.lines)
@@ -463,6 +491,54 @@ describe('outbound inventory contract', () => {
     ok(s, { type: 'SHIP', no })
     expect(s.inventory.filter((r) => r.skuCode === 'SN-DEMO-01').flatMap((r) => r.serialNos ?? [])).toHaveLength(3)
   })
+  it('allows the remaining other-type quantity to use PACK after a SORT record', () => {
+    const s = fixture()
+    const no = create(s, 'TRANSFER', 'CABLE-01', 2)
+    pickAll(s, ok(s, { type: 'ALLOCATE', no }))
+    const a = orderAssignments(s, no)[0]
+    ok(s, {
+      type: 'VERIFY',
+      no,
+      method: 'SORT',
+      containerType: 'NONE',
+      containerNo: '',
+      lines: [{ assignmentId: a.id, qty: 1, serialNos: [] }],
+    })
+    ok(s, {
+      type: 'VERIFY',
+      no,
+      method: 'PACK',
+      containerType: 'NONE',
+      containerNo: '',
+      lines: [{ assignmentId: a.id, qty: 1, serialNos: [] }],
+    })
+    expect(s.outboundOrders.find((o) => o.no === no)!.status).toBe('PENDING_SHIPMENT')
+  })
+  it('rejects a duplicate B2C package no on the same order', () => {
+    const s = fixture()
+    const no = create(s, 'B2C', 'CABLE-01', 2)
+    pickAll(s, ok(s, { type: 'ALLOCATE', no }))
+    const a = orderAssignments(s, no)[0]
+    const first = ok(s, {
+      type: 'VERIFY',
+      no,
+      method: 'PACK',
+      containerType: 'PACKAGE',
+      containerNo: `${no}-01`,
+      lines: [{ assignmentId: a.id, qty: 1, serialNos: [] }],
+    })
+    expect(first).toBeTruthy()
+    expect(
+      act(s, {
+        type: 'VERIFY',
+        no,
+        method: 'PACK',
+        containerType: 'PACKAGE',
+        containerNo: `${no}-01`,
+        lines: [{ assignmentId: a.id, qty: 1, serialNos: [] }],
+      }),
+    ).toMatchObject({ ok: false, errorKey: 'outbound.error.b2cPackageDuplicate' })
+  })
   it('stored expiry is excluded; expiry passing after pick adds no shipping recheck', () => {
     const s = fixture()
     const expired = s.inventory.find((r) => r.batchNo === 'LOT-EXPIRED')!
@@ -579,7 +655,11 @@ describe('outbound inventory contract', () => {
     const before = structuredClone(s)
     expect(act(s, { type: 'SHIP', no })).toMatchObject({ ok: false, errorKey: 'outbound.error.countFrozen' })
     expect(s).toEqual(before)
-    inv(s, { type: 'SAVE_COUNTS', no: count.no, entries: count.lines.map((l) => ({ lineNo: l.lineNo, qty: l.bookQty, serialNos: l.bookSerialNos })) })
+    inv(s, {
+      type: 'SAVE_COUNTS',
+      no: count.no,
+      entries: count.lines.map((l) => ({ lineNo: l.lineNo, qty: l.bookQty, serialNos: l.bookSerialNos })),
+    })
     inv(s, { type: 'CONFIRM_STOCKTAKE', no: count.no })
     ok(s, { type: 'SHIP', no })
   })

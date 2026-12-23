@@ -5,6 +5,7 @@ import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
+import { ProductCell } from '@/components/biz/product-cell'
 import { DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
 import { TagLabel } from '@/components/biz/status-badge'
 import { DetailSummaryBar } from '@/components/biz/summary-card'
@@ -42,7 +43,10 @@ export function OutboundPutbackDetailPage() {
       col.accessor('itemNo', { header: t('outbound.ui.orderLineNo'), meta: { align: 'right' } }),
       col.accessor('skuCode', {
         header: t('outbound.ui.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue())?.name} />,
+        cell: ({ getValue }) => {
+          const master = sku(getValue(), putback?.customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor('qualityType', {
         header: t('outbound.ui.quality'),
@@ -54,6 +58,10 @@ export function OutboundPutbackDetailPage() {
         header: t('outbound.ui.serial'),
         cell: ({ getValue }) => getValue() || <Empty />,
       }),
+      col.accessor('fromLocation', {
+        header: t('insight.moveFrom'),
+        cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
+      }),
       col.accessor('suggestedLocation', {
         header: t('outbound.ui.suggested'),
         cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
@@ -64,7 +72,7 @@ export function OutboundPutbackDetailPage() {
         cell: ({ getValue }) => <Num value={getValue()} />,
       }),
     ])
-  }, [sku, t])
+  }, [sku, t, putback?.customerId])
 
   const placementColumns = useMemo(() => {
     const col = createDataColumns<PlacementRow>()
@@ -72,7 +80,10 @@ export function OutboundPutbackDetailPage() {
       col.accessor('planLineNo', { header: t('outbound.ui.planLineNo'), meta: { align: 'right' } }),
       col.accessor('skuCode', {
         header: t('outbound.ui.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue())?.name} />,
+        cell: ({ getValue }) => {
+          const master = sku(getValue(), putback?.customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor('location', {
         header: t('outbound.ui.target'),
@@ -89,7 +100,7 @@ export function OutboundPutbackDetailPage() {
         cell: ({ getValue }) => getValue() || <Empty />,
       }),
     ])
-  }, [sku, t])
+  }, [sku, t, putback?.customerId])
 
   const logColumns = useMemo(() => outboundLogColumns(t), [t])
 

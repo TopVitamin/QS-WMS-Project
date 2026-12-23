@@ -28,6 +28,7 @@ export function WarehouseEditPage() {
     save: (next) =>
       updateWarehouseMaster(code ?? '', {
         name: next.name.trim(),
+        kind: next.kind,
         timezone: next.timezone,
         currency: next.currency,
         unitSystem: next.unitSystem,

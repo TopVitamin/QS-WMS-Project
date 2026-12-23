@@ -24,6 +24,8 @@ interface FilterBarProps {
  * 操作组按按钮内容宽固定、`ml-auto` 靠右。剩余空间放得下三个按钮时，它们就在最后一行右侧；
  * 放不下时整组换到下一行，仍靠右——换行单位是整组，查询 / 重置 / 展开 不会被拆开。
  *
+ * 收起且容器够宽（≥56rem）时改为等分一行：条件自动收窄，三个按钮留在同一行。
+ *
  * 列数用容器查询（`@[...]`）而不是 viewport：侧边栏收起或展开后，判断依据仍是筛选区实际宽度。
  */
 export function FilterBar({ children, advanced, onSearch, onReset }: FilterBarProps) {
@@ -33,7 +35,8 @@ export function FilterBar({ children, advanced, onSearch, onReset }: FilterBarPr
   const showExpand = advanced ? Children.count(advanced) > 0 : false
   return (
     <form
-      className="@container"
+      className="group/filter @container"
+      data-expanded={expanded}
       onSubmit={(e) => {
         e.preventDefault()
         onSearch()
@@ -87,6 +90,9 @@ export function FilterItem({ label, children }: { label: string; children: React
         '@[44rem]:w-[calc((100%_-_3rem)/4)]',
         '@[56rem]:w-[calc((100%_-_4rem)/5)]',
         '@[68rem]:w-[calc((100%_-_5rem)/6)]',
+        // 收起时常显的几个条件和按钮排在同一行，不再把按钮挤到第二行；展开后回到上面的栅格，上下行对齐
+        '@[56rem]:group-data-[expanded=false]/filter:w-auto @[56rem]:group-data-[expanded=false]/filter:max-w-64',
+        '@[56rem]:group-data-[expanded=false]/filter:min-w-32 @[56rem]:group-data-[expanded=false]/filter:flex-1',
       )}
     >
       <Label htmlFor={a11y.controlId} className="text-xs font-normal text-muted-foreground">

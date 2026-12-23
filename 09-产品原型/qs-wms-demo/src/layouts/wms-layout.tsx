@@ -2,6 +2,7 @@ import { Suspense, useEffect } from 'react'
 import { Outlet, useLocation } from 'react-router'
 import { PageLoading } from '@/components/biz/page-loading'
 import { resolvePageTab } from '@/config/page-tabs'
+import { setLanguageSurface } from '@/i18n'
 import { useTabs } from '@/stores/tabs'
 import { WmsSidebar } from './wms-sidebar'
 import { WmsTabsBar } from './wms-tabs-bar'
@@ -11,6 +12,7 @@ export function WmsLayout() {
   const location = useLocation()
   const openTab = useTabs((s) => s.open)
 
+  useEffect(() => setLanguageSurface('wms'), [])
   useEffect(() => {
     const tab = resolvePageTab(location.pathname)
     if (tab) openTab(tab)

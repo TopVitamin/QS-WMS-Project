@@ -26,10 +26,12 @@ interface SkuFormFieldsProps {
   errors: SkuMasterFormErrors
   fieldError: (key: keyof SkuMasterFormErrors) => React.ReactNode
   ownerName: string
+  /** 有库存或入库作业中：三个追溯开关只读 */
+  traceLocked?: boolean
 }
 
 /** 商品编辑字段。使用状态不在表单里维护，启停走列表操作列与详情页头 */
-export function SkuFormFields({ form, setForm, fieldError, ownerName }: SkuFormFieldsProps) {
+export function SkuFormFields({ form, setForm, fieldError, ownerName, traceLocked }: SkuFormFieldsProps) {
   const { t } = useTranslation()
   const ph = t('common.inputPlaceholder')
 
@@ -118,9 +120,14 @@ export function SkuFormFields({ form, setForm, fieldError, ownerName }: SkuFormF
       </Section>
 
       <Section title={t('masterSku.sectionTrace')}>
+        {traceLocked && <p className="text-xs text-muted-foreground">{t('masterSku.traceLockedHint')}</p>}
         <FormGrid>
           <FormField label={t('masterSku.snEnabled')} required>
-            <YesNoSelect value={form.snEnabled} onChange={(v) => setForm({ ...form, snEnabled: v })} />
+            <YesNoSelect
+              value={form.snEnabled}
+              disabled={traceLocked}
+              onChange={(v) => setForm({ ...form, snEnabled: v })}
+            />
           </FormField>
           {form.snEnabled ? (
             <FormField label={t('masterSku.snFormat')} span={2} error={fieldError('snFormat')}>
@@ -132,10 +139,18 @@ export function SkuFormFields({ form, setForm, fieldError, ownerName }: SkuFormF
             </FormField>
           ) : null}
           <FormField label={t('masterSku.batchEnabled')} required>
-            <YesNoSelect value={form.batchEnabled} onChange={(v) => setForm({ ...form, batchEnabled: v })} />
+            <YesNoSelect
+              value={form.batchEnabled}
+              disabled={traceLocked}
+              onChange={(v) => setForm({ ...form, batchEnabled: v })}
+            />
           </FormField>
           <FormField label={t('masterSku.expiryEnabled')} required>
-            <YesNoSelect value={form.expiryEnabled} onChange={(v) => setForm({ ...form, expiryEnabled: v })} />
+            <YesNoSelect
+              value={form.expiryEnabled}
+              disabled={traceLocked}
+              onChange={(v) => setForm({ ...form, expiryEnabled: v })}
+            />
           </FormField>
           {form.expiryEnabled ? (
             <>

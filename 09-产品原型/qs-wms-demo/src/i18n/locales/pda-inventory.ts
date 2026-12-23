@@ -113,6 +113,10 @@ const move = {
   errDefectOnly: ['不良品只能移到不良隔离库位', 'Defective stock goes to a defect isolation location only'],
   errNoDefectTarget: ['{{code}} 是不良隔离库位，良品不能放', '{{code}} takes defective stock only'],
   errOccupied: ['{{code}} 已有其他货主的库存', "{{code}} holds another owner's stock"],
+  errBattery: ['{{code}} 不是电池品专区，带电商品不能放', '{{code}} is not a battery zone. Battery items cannot go here'],
+  errBatteryReserved: ['{{code}} 是电池品专区，只放带电商品', '{{code}} is reserved for battery items'],
+  errMixedSku: ['{{code}} 已有其他商品，这个库区不混放', '{{code}} holds another SKU and this zone does not allow mixing'],
+  errMixedLot: ['{{code}} 已有同商品的其他批次，不能混放', '{{code}} holds another batch of this SKU'],
   errTarget: [
     '{{code}} 不能作移库目标（不存在、停用或是暂存库位）',
     '{{code}} cannot be a target (missing, disabled, or staging)',

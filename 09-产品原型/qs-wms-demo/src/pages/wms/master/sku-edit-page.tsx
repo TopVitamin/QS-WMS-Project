@@ -3,7 +3,13 @@ import { Navigate, useParams } from 'react-router'
 import { PageContainer } from '@/components/biz/page-container'
 import { Button } from '@/components/ui/button'
 import { useMasterForm } from '@/hooks/use-master-form'
-import { findSkuMaster, skuDetailPath, validateSkuMasterForm, type SkuMasterFormErrors } from '@/lib/sku-master'
+import {
+  findSkuMaster,
+  skuDetailPath,
+  traceSwitchLocked,
+  validateSkuMasterForm,
+  type SkuMasterFormErrors,
+} from '@/lib/sku-master'
 import { useDb } from '@/mock/db'
 import type { SkuMaster } from '@/types/wms'
 import { SkuFormFields } from './sku-form-fields'
@@ -20,6 +26,7 @@ function SkuEditForm({ master, ownerCode, skuCode }: { master: SkuMaster; ownerC
   const { t } = useTranslation()
   const customers = useDb((s) => s.customers)
   const updateSkuMaster = useDb((s) => s.updateSkuMaster)
+  const traceLocked = useDb((s) => traceSwitchLocked(master.customerId, master.code, s.inventory, s.inbounds))
   const ownerName = customers.find((c) => c.code === ownerCode)?.name ?? ownerCode
 
   const { form, setForm, errors, fieldError, onSave, onCancel } = useMasterForm<SkuMaster, SkuMasterFormErrors>({
@@ -71,6 +78,7 @@ function SkuEditForm({ master, ownerCode, skuCode }: { master: SkuMaster; ownerC
         errors={errors}
         fieldError={fieldError}
         ownerName={ownerName}
+        traceLocked={traceLocked}
       />
     </PageContainer>
   )

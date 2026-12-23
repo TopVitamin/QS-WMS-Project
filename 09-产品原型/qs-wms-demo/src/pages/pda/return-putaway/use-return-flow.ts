@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useConfirm } from '@/hooks/use-confirm'
 import { usePdaStep } from '@/hooks/use-pda-step'
 import { resolveInboundSkuScan } from '@/lib/inbound-receive'
+import { isWorkLocation, locationInfo } from '@/lib/inventory-derive'
 import { beep } from '@/lib/scan-beep'
 import { useDb, useLookups } from '@/mock/db'
 import { pdaSessionKey, usePdaOutboundSession, type PdaPickCount } from '@/stores/pda-outbound-session'
@@ -10,9 +11,6 @@ import { useSettings } from '@/stores/settings'
 import type { OutboundCommand, OutboundPutback, PutbackLine } from '@/types/outbound'
 
 export const RETURN_STEPS = ['list', 'work', 'done'] as const
-
-/** 能放返库货的库区类型（返库上架单主PRD §三.1）；品质、货主、混放在保存时由动作再校验 */
-const RETURN_ZONES = ['PICK', 'STORAGE', 'DEFECT']
 
 /**
  * PDA 返库上架各步共用的数据与动作（《PDA返库上架前端Demo版PRD》）：
@@ -71,14 +69,12 @@ export function useReturnFlow() {
     [customerCode, master, skuBarcodes],
   )
 
-  /** 扫到的库位：本仓存在、启用，且是存储／拣货／不良隔离库位才返回 */
+  /** 扫到的库位：本仓存在、启用，且是存储／拣货／不良隔离库位才可用；defect 标出是不是不良隔离库位 */
   const targetOf = useCallback(
-    (code: string): { code: string; usable: boolean } | undefined => {
-      const key = code.trim().toUpperCase()
-      const m = locationMasters.find((l) => l.warehouseCode === warehouseCode && l.code.toUpperCase() === key)
-      if (m) return { code: m.code, usable: m.status === 'ENABLED' && RETURN_ZONES.includes(m.zoneType) }
-      const legacy = locations.find((l) => l.warehouseCode === warehouseCode && l.code.toUpperCase() === key)
-      return legacy ? { code: legacy.code, usable: RETURN_ZONES.includes(legacy.type) } : undefined
+    (code: string): { code: string; usable: boolean; defect: boolean } | undefined => {
+      const info = locationInfo({ locations, locationMasters }, warehouseCode, code)
+      if (!info) return undefined
+      return { code: info.code, usable: info.enabled && isWorkLocation(info.usage), defect: info.usage === 'DEFECT' }
     },
     [locationMasters, locations, warehouseCode],
   )

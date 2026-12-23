@@ -28,12 +28,25 @@ const chronological = (logs: InventoryLog[]) =>
     .sort((a, b) => a.l.createdAt.localeCompare(b.l.createdAt) || a.index - b.index)
     .map(({ l }) => l)
 const detailKey = (
-  l: Pick<InventoryLog, 'warehouseCode' | 'customerId' | 'skuCode' | 'locationCode' | 'batchNo' | 'containerId' | 'expiryDate' | 'inventoryId'> & {
+  l: Pick<
+    InventoryLog,
+    | 'warehouseCode'
+    | 'customerId'
+    | 'skuCode'
+    | 'locationCode'
+    | 'wmsBatchNo'
+    | 'batchNo'
+    | 'containerId'
+    | 'expiryDate'
+    | 'inventoryId'
+  > & {
     qualityType?: string
     productionDate?: string
   },
 ) => [
-  l.warehouseCode, l.customerId, l.skuCode, l.locationCode, l.containerId ?? '', l.batchNo ?? '',
+  l.warehouseCode, l.customerId, l.skuCode, l.locationCode, l.containerId ?? '',
+  l.wmsBatchNo ?? seed.inventory.find((r) => r.id === l.inventoryId)?.wmsBatchNo ?? '',
+  l.batchNo ?? '',
   l.productionDate ?? seed.inventory.find((r) => r.id === l.inventoryId)?.productionDate ?? '',
   l.expiryDate ?? '', l.qualityType ?? '',
 ].join('|')
@@ -195,6 +208,8 @@ describe('种子流水（库存流水主PRD）', () => {
   it('上架、拣货、返库上架、品质转换、移库都是一减一加两条，互相指向', () => {
     const byId = new Map(seed.inventoryLogs.map((l) => [l.id, l]))
     const paired = seed.inventoryLogs.filter((l) => ['PUTAWAY', 'PICK', 'RETURN', 'QUALITY', 'MOVE'].includes(l.type))
+      // 退货收货是货从仓外进来，只有一条增加；返库上架才是暂存减、库位加
+      .filter((l) => !(l.type === 'RETURN' && l.sourceType === 'RETURN'))
     paired.forEach((l) => {
       const other = byId.get(l.pairedLogId ?? '')
       expect(other, `${l.type} ${l.id}`).toBeDefined()

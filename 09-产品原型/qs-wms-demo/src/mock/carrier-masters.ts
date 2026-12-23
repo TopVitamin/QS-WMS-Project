@@ -54,5 +54,27 @@ export function createCarrierMasters(): CarrierMaster[] {
       updatedAt: ts2,
       updatedBy: 'admin',
     },
+    {
+      code: 'CAR-SF',
+      name: '顺丰速运（演示）',
+      shortName: '顺丰',
+      status: 'ENABLED',
+      remark: '深圳仓独立站直发、国内客户快递',
+      createdAt: ts,
+      createdBy: 'system',
+      updatedAt: ts,
+      updatedBy: 'system',
+    },
+    {
+      code: 'CAR-QS',
+      name: '强盛自有车队',
+      shortName: '自有车队',
+      status: 'ENABLED',
+      remark: '深圳仓送货与客户自提共用',
+      createdAt: ts,
+      createdBy: 'system',
+      updatedAt: ts,
+      updatedBy: 'system',
+    },
   ]
 }

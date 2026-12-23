@@ -1,3 +1,4 @@
+import { nowIso } from '@/lib/clock'
 import { containerDisableBlockers } from '@/lib/container-derive'
 import { stagingLocationCode } from '@/lib/inbound-derive'
 import type { ContainerMaster, ContainerStatus, ContainerType, ContainerSource } from '@/types/wms'
@@ -106,6 +107,42 @@ export function upsertReceivingContainers(
     }
   }
   return next
+}
+
+/**
+ * 收货确认后更新本次用到的容器：有实收的置为上架中；只拒收的没有实物要上架，直接释放。
+ * 只拒收但容器里还有本单之前收的货（仍在上架中）时保持原状态。其他容器一律不动。
+ */
+export function settleReceivedContainers(
+  containers: ContainerMaster[],
+  input: {
+    warehouseCode: string
+    customerId: string
+    groups: Array<{ containerNo?: string; lines: Array<{ goodQty: number; defectQty: number }> }>
+    operator: string
+    at: string
+  },
+): ContainerMaster[] {
+  const used = input.groups.filter((g): g is typeof g & { containerNo: string } => Boolean(g.containerNo?.trim()))
+  const rejectOnly = new Map(
+    used
+      .filter((g) => !g.lines.some((line) => line.goodQty + line.defectQty > 0))
+      .map((g) => [
+        keyOf(input.warehouseCode, g.containerNo),
+        findContainer(containers, input.warehouseCode, g.containerNo)?.status === 'PUTAWAYING',
+      ]),
+  )
+  return upsertReceivingContainers(containers, {
+    warehouseCode: input.warehouseCode,
+    customerId: input.customerId,
+    containerNos: used.map((g) => g.containerNo),
+    operator: input.operator,
+    at: input.at,
+  }).map((container) =>
+    rejectOnly.get(keyOf(container.warehouseCode, container.containerNo)) === false
+      ? { ...container, status: 'RELEASED' as const, currentLocationCode: undefined }
+      : container,
+  )
 }
 
 /** 上架提交后更新容器：全部落位在同一库位为在库，拆散为已释放 */
@@ -236,7 +273,7 @@ export function bindContainerAction(
   if (existing && !['IDLE', 'RECEIVING', 'RELEASED', ...(allowPutawaying ? ['PUTAWAYING' as const] : [])].includes(existing.status)) {
     return { ok: false, errorKey: 'container.error.busy' }
   }
-  const at = new Date().toISOString()
+  const at = nowIso()
   return {
     ok: true,
     patch: {
@@ -273,7 +310,7 @@ export function releaseEmptyContainerAction(
       record.lines.some((line) => line.containerNo?.trim().toUpperCase() === container.containerNo.trim().toUpperCase()),
   )
   if (hasStock || hasOpenPutaway || hasReceipt) return { ok: false, errorKey: 'container.error.busy' }
-  const at = new Date().toISOString()
+  const at = nowIso()
   return {
     ok: true,
     patch: {
@@ -301,7 +338,7 @@ export function createContainerAction(
   }
   const capacityError = validateCapacity(input)
   if (capacityError) return { ok: false, errorKey: capacityError }
-  const at = new Date().toISOString()
+  const at = nowIso()
   const row: ContainerMaster = {
     warehouseCode: input.warehouseCode,
     containerNo,
@@ -342,7 +379,7 @@ export function updateContainerAction(
   if (idx < 0) return { ok: false, errorKey: 'container.error.notFound' }
   const capacityError = validateCapacity(input)
   if (capacityError) return { ok: false, errorKey: capacityError }
-  const at = new Date().toISOString()
+  const at = nowIso()
   const next = [...state.containers]
   next[idx] = {
     ...next[idx],
@@ -379,7 +416,7 @@ export function setContainerStatusAction(
   if (input.status === 'DISABLED' && ['PUTAWAYING', 'IN_STOCK', 'OUTBOUND', 'SHIPPED'].includes(row.status)) {
     return { ok: false, errorKey: 'container.error.busy' }
   }
-  const at = new Date().toISOString()
+  const at = nowIso()
   const next = [...state.containers]
   next[idx] = { ...row, status: input.status, updatedAt: at, updatedBy: operator }
   return { ok: true, patch: { containers: next } }

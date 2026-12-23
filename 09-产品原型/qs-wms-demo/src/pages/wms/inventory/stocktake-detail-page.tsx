@@ -6,6 +6,7 @@ import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
+import { ProductCell } from '@/components/biz/product-cell'
 import { DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
 import { TagLabel } from '@/components/biz/status-badge'
 import { DetailSummaryBar } from '@/components/biz/summary-card'
@@ -125,7 +126,10 @@ export function StocktakeDetailPage() {
       }),
       col.accessor('skuCode', {
         header: t('inventory.sku'),
-        cell: ({ getValue }) => <CodeName code={getValue()} name={sku(getValue())?.name} className="max-w-56" />,
+        cell: ({ row }) => {
+          const master = sku(row.original.skuCode, row.original.customerId)
+          return <ProductCell code={row.original.skuCode} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor((l) => l.batchNo ?? '', {
         id: 'batch',
@@ -199,7 +203,13 @@ export function StocktakeDetailPage() {
         header: t('inventory.location'),
         cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
       }),
-      col.accessor('skuCode', { header: t('inventory.sku'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
+      col.accessor('skuCode', {
+        header: t('inventory.sku'),
+        cell: ({ row }) => {
+          const master = sku(row.original.skuCode, row.original.customerId)
+          return <ProductCell code={row.original.skuCode} barcode={master?.barcode} name={master?.name} />
+        },
+      }),
       col.accessor((r) => r.bookSerialNos.join(','), {
         id: 'book',
         header: t('inventory.stocktake.bookSerials'),
@@ -232,7 +242,7 @@ export function StocktakeDetailPage() {
         ),
       }),
     ])
-  }, [t])
+  }, [sku, t])
 
   const evidenceColumns = useMemo(() => {
     const col = createDataColumns<StocktakeDiscovery & { id: string }>()
@@ -241,7 +251,13 @@ export function StocktakeDetailPage() {
         header: t('inventory.stocktake.stage'),
         cell: ({ getValue }) => t(`inventory.stage.${getValue()}`),
       }),
-      col.accessor('skuCode', { header: t('inventory.sku'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
+      col.accessor('skuCode', {
+        header: t('inventory.sku'),
+        cell: ({ row }) => {
+          const master = sku(row.original.skuCode, row.original.customerId)
+          return <ProductCell code={row.original.skuCode} barcode={master?.barcode} name={master?.name} />
+        },
+      }),
       col.accessor('locationCode', {
         header: t('inventory.location'),
         cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
@@ -263,7 +279,7 @@ export function StocktakeDetailPage() {
         cell: ({ getValue }) => <DateTime value={getValue()} />,
       }),
     ])
-  }, [t])
+  }, [sku, t])
   const auditColumns = useMemo(() => inventoryAuditColumns(t), [t])
 
   if (!count) return <InventoryNotFound title={t('inventory.stocktake.notFound')} backTo={backTo} />

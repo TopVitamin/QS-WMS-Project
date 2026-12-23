@@ -61,6 +61,8 @@ export interface ReturnOrder {
   upstreamNo: string
   originalOutboundNo?: string
   returnReason?: string
+  /** 退货客户（代理商或买家） */
+  buyerName?: string
   creationMethod?: 'FORECAST' | 'DELIVERY_FAILED'
   originalSalesNo?: string
   originalTrackingNo?: string

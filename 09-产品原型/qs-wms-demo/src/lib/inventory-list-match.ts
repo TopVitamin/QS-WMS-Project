@@ -49,6 +49,9 @@ export type StockFilters = {
   expiry: string
   batch: string
   container: string
+  /** OVER：只看在暂存库位放超时的 */
+  /** 供应商名称、编码或采购订单号 */
+  supply: string
   allocatable: string
   sn: string
   serialStatus: string
@@ -65,6 +68,7 @@ export const emptyStockFilters: StockFilters = {
   expiry: FILTER_ALL,
   batch: '',
   container: '',
+  supply: '',
   allocatable: FILTER_ALL,
   sn: '',
   serialStatus: FILTER_ALL,

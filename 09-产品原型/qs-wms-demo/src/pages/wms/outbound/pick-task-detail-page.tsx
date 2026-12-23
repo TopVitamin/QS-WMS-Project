@@ -5,21 +5,24 @@ import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DateTime, DocNo, Empty, Num } from '@/components/biz/display'
+import { ProductCell } from '@/components/biz/product-cell'
 import { DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
 import { TagLabel } from '@/components/biz/status-badge'
 import { DetailSummaryBar } from '@/components/biz/summary-card'
 import { Button } from '@/components/ui/button'
 import { outboundPickStatusMeta, pickSourceMeta, qualityMeta } from '@/config/status'
+import { usePickWorkInsight } from '@/hooks/use-doc-insight'
 import { lineShort, taskOwnerDoc, taskTotals } from '@/lib/outbound-derive'
 import { useDb, useLookups } from '@/mock/db'
 import { openTask } from '@/mock/outbound-actions'
 import { useSettings } from '@/stores/settings'
 import type { PickAssignment, PickLine, PickShare } from '@/types/outbound'
+import { WorkInsightSections } from './work-insight'
 import { outboundLogColumns, outboundLogs } from './outbound-log-columns'
 import { OutboundNotFound, useBackTo } from './shared'
 
 type LineRow = PickLine & { lineNo: number }
-type AssignmentRow = PickAssignment & { planLineNo: number }
+type AssignmentRow = PickAssignment & { planLineNo: number; line?: PickLine }
 type ShareRow = PickShare & { planLineNo: number; line: PickLine }
 
 /** 拣货任务详情（拣货任务前端Demo版PRD 第四节）：只读；拣货与缺货上报在 Web 端拣货录入页或 PDA */
@@ -32,20 +35,29 @@ export function OutboundPickTaskDetailPage() {
   const task = useDb((s) => s.outboundPickTasks.find((x) => x.no === taskNo && x.warehouseCode === warehouseCode))
   const auditLogs = useDb((s) => s.auditLogs)
   const warehouseMasters = useDb((s) => s.warehouseMasters)
+  const workOf = usePickWorkInsight()
   const { customerCode, customerName, sku } = useLookups()
 
   const lines = useMemo<LineRow[]>(() => (task?.lines ?? []).map((l, i) => ({ ...l, lineNo: i + 1 })), [task])
   const lineNoOf = useMemo(() => new Map(lines.map((l) => [l.id, l.lineNo])), [lines])
   const assignments = useMemo<AssignmentRow[]>(
-    () => (task?.assignments ?? []).map((a) => ({ ...a, planLineNo: lineNoOf.get(a.lineId) ?? 0 })),
-    [task, lineNoOf],
+    () =>
+      (task?.assignments ?? []).map((a) => ({
+        ...a,
+        planLineNo: lineNoOf.get(a.lineId) ?? 0,
+        line: lines.find((l) => l.id === a.lineId),
+      })),
+    [task, lineNoOf, lines],
   )
   const shares = useMemo<ShareRow[]>(
     () => lines.flatMap((line) => line.shares.map((p) => ({ ...p, planLineNo: line.lineNo, line }))),
     [lines],
   )
 
-  const skuCell = (code: string) => <CodeName code={code} name={sku(code)?.name} />
+  const skuCell = (code: string) => {
+    const master = sku(code, task?.customerId)
+    return <ProductCell code={code} barcode={master?.barcode} name={master?.name} />
+  }
   const orderLink = (no: string) => <DocNo onClick={() => navigate(`/wms/outbound/orders/${no}`)}>{no}</DocNo>
 
   const lineColumns = useMemo(() => {
@@ -85,12 +97,17 @@ export function OutboundPickTaskDetailPage() {
     ])
     // skuCell 只依赖 sku
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sku, t])
+  }, [sku, t, task?.customerId])
 
   const assignmentColumns = useMemo(() => {
     const col = createDataColumns<AssignmentRow>()
     return col.columns([
       col.accessor('planLineNo', { header: t('outbound.ui.planLineNo'), meta: { align: 'right' } }),
+      col.accessor((r) => r.line?.skuCode ?? '', {
+        id: 'sku',
+        header: t('outbound.ui.sku'),
+        cell: ({ getValue }) => (getValue() ? skuCell(getValue()) : <Empty />),
+      }),
       col.accessor('orderNo', { header: t('outbound.ui.no'), cell: ({ getValue }) => orderLink(getValue()) }),
       col.accessor('itemNo', { header: t('outbound.ui.orderLineNo'), meta: { align: 'right' } }),
       col.accessor('pickedQty', {
@@ -112,7 +129,7 @@ export function OutboundPickTaskDetailPage() {
       col.accessor('at', { header: t('outbound.ui.time'), cell: ({ getValue }) => <DateTime value={getValue()} /> }),
     ])
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navigate, t])
+  }, [navigate, sku, t, task?.customerId])
 
   const shareColumns = useMemo(() => {
     const col = createDataColumns<ShareRow>()
@@ -137,7 +154,7 @@ export function OutboundPickTaskDetailPage() {
       }),
     ])
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navigate, sku, t])
+  }, [navigate, sku, t, task?.customerId])
 
   const logColumns = useMemo(() => outboundLogColumns(t), [t])
 
@@ -217,6 +234,8 @@ export function OutboundPickTaskDetailPage() {
           </DescriptionItem>
         </Descriptions>
       </Section>
+
+      <WorkInsightSections work={workOf([task])} />
 
       <DetailTabs
         param="tab"

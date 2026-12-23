@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { BizCode, Num } from '@/components/biz/display'
+import { ProductCell } from '@/components/biz/product-cell'
 import { FormField, FormGrid } from '@/components/biz/form-field'
 import { OptionSelect } from '@/components/biz/option-select'
 import { Button } from '@/components/ui/button'
@@ -19,7 +20,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { returnSourceMeta } from '@/config/status'
 import { codeNameText, EMPTY_TEXT } from '@/lib/typography'
 import { canConfirmReturnReceiptClose, returnLineUnreceived } from '@/lib/return-derive'
-import { useDb } from '@/mock/db'
+import { useDb, useLookups } from '@/mock/db'
 import { useCurrentWarehouse, useSettings } from '@/stores/settings'
 import type { ReturnOrder, ReturnSourceType } from '@/types/return'
 
@@ -309,6 +310,7 @@ export function ReturnReceiptCloseDialog({
   onConfirm: () => void
 }) {
   const { t } = useTranslation()
+  const { sku } = useLookups()
   const lines = useMemo(() => (order ? order.items.filter((line) => returnLineUnreceived(line) > 0) : []), [order])
   const totalShort = lines.reduce((sum, line) => sum + returnLineUnreceived(line), 0)
   const columns = useMemo(() => {
@@ -321,7 +323,10 @@ export function ReturnReceiptCloseDialog({
       }),
       col.accessor('skuCode', {
         header: t('common.sku'),
-        cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
+        cell: ({ getValue }) => {
+          const master = sku(getValue(), order?.customerId)
+          return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+        },
       }),
       col.accessor((line) => returnLineUnreceived(line), {
         id: 'shortQty',
@@ -330,7 +335,7 @@ export function ReturnReceiptCloseDialog({
         cell: ({ getValue }) => <Num value={getValue()} />,
       }),
     ])
-  }, [t])
+  }, [t, sku, order?.customerId])
 
   return (
     <Dialog open={!!order && canConfirmReturnReceiptClose(order)} onOpenChange={(open) => !open && onClose()}>

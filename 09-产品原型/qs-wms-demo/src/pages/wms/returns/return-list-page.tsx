@@ -8,7 +8,8 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { DateRangePickerField } from '@/components/biz/date-range-picker-field'
-import { CodeName, DateTime, DocNo, Empty, Num, ProgressCell } from '@/components/biz/display'
+import { BizCode, CodeName, DateTime, DocNo, Empty, Num, ProgressCell } from '@/components/biz/display'
+import { GoodsCell, ListCell, StagedFor } from '@/components/biz/doc-cells'
 import { FilterBar, FilterItem } from '@/components/biz/filter-bar'
 import { OptionSelect } from '@/components/biz/option-select'
 import { PageContainer, Panel } from '@/components/biz/page-container'
@@ -18,11 +19,13 @@ import { StatusTabs } from '@/components/biz/status-tabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { returnOrderStatusMeta, returnSourceMeta } from '@/config/status'
+import { useIsDomestic, useStagingInsight } from '@/hooks/use-doc-insight'
 import { useUrlListState } from '@/hooks/use-url-list-state'
 import { codeNameText } from '@/lib/typography'
 import { canReceiveReturn, sumReturnLines } from '@/lib/return-derive'
 import { emptyReturnListFilters, matchReturn } from '@/lib/return-list-match'
 import { useDb, useLookups } from '@/mock/db'
+import { isReceiveOpen } from '@/lib/ops-board'
 import { useSettings } from '@/stores/settings'
 import type { ReturnOrder, ReturnOrderStatus, ReturnSourceType } from '@/types/return'
 import { ReturnDeliveryFailedDialog, ReturnForecastDialog } from './return-dialogs'
@@ -30,14 +33,22 @@ import { ReturnDeliveryFailedDialog, ReturnForecastDialog } from './return-dialo
 const STATUSES: ReturnOrderStatus[] = ['PENDING_RECEIVE', 'RECEIVING', 'PUTAWAYING', 'COMPLETED', 'CANCELLED']
 const SOURCES: ReturnSourceType[] = ['CUSTOMER', 'PLATFORM', 'DELIVERY_FAILED']
 
+type StatusTab = 'ALL' | 'OPEN' | ReturnOrderStatus
+/** OPEN：没收完的（待收货 + 收货中），与工作台「退货收货」同一口径 */
+const statusTabs: StatusTab[] = ['ALL', 'OPEN', ...STATUSES]
+const inStatusTab = (o: ReturnOrder, tab: string) =>
+  tab === 'ALL' || (tab === 'OPEN' ? isReceiveOpen(o.status) : o.status === tab)
+
 export function ReturnListPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const warehouseCode = useSettings((s) => s.warehouseCode)
   const orders = useDb((s) => s.returnOrders)
   const customers = useDb((s) => s.customers)
-  const { customerCode, customerName } = useLookups()
-  const list = useUrlListState(emptyReturnListFilters, STATUSES)
+  const { customerCode, customerName, sku } = useLookups()
+  const domestic = useIsDomestic()
+  const staging = useStagingInsight('RETURN')
+  const list = useUrlListState(emptyReturnListFilters, statusTabs)
   const { draft, setDraft, filters } = list
   const closeReceipt = useDb((s) => s.closeReturnReceipt)
   const operator = useSettings((s) => s.operator)
@@ -50,13 +61,15 @@ export function ReturnListPage() {
     [filters, orders, warehouseCode],
   )
   const rows = useMemo(() => {
-    const base = list.tab === 'ALL' ? filtered : filtered.filter((o) => o.status === list.tab)
+    const base = filtered.filter((o) => inStatusTab(o, list.tab))
+    if (list.tab === 'OPEN') return [...base].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     return [...base].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.returnNo.localeCompare(a.returnNo))
   }, [filtered, list.tab])
-  const tabItems = (['ALL', ...STATUSES] as const).map((s) => ({
+  const tabItems = statusTabs.map((s) => ({
     value: s,
-    label: s === 'ALL' ? t('common.all') : t(returnOrderStatusMeta[s].labelKey),
-    count: s === 'ALL' ? filtered.length : filtered.filter((o) => o.status === s).length,
+    label:
+      s === 'ALL' ? t('common.all') : s === 'OPEN' ? t('ops.board.openReceive') : t(returnOrderStatusMeta[s].labelKey),
+    count: filtered.filter((o) => inStatusTab(o, s)).length,
   }))
 
   const columns = useMemo(() => {
@@ -103,6 +116,61 @@ export function ReturnListPage() {
           <CodeName code={customerCode(getValue())} name={customerName(getValue())} className="max-w-52" />
         ),
       }),
+      col.display({
+        id: 'goods',
+        header: t('insight.goods'),
+        cell: ({ row }) => (
+          <GoodsCell
+            lines={row.original.items.map((l) => ({ skuCode: l.skuCode, qty: l.plannedQty }))}
+            nameOf={(code) => sku(code, row.original.customerId)?.name}
+          />
+        ),
+      }),
+      col.accessor('buyerName', {
+        header: t('insight.returnBuyer'),
+        cell: ({ getValue }) => getValue() || <Empty />,
+      }),
+      col.accessor('trackingNo', {
+        header: t('return.trackingNo'),
+        cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
+      }),
+      col.accessor((o) => sumReturnLines(o, (l) => l.goodQty), {
+        id: 'goodDefect',
+        header: t('insight.goodDefect'),
+        meta: { align: 'right' },
+        cell: ({ row }) =>
+          sumReturnLines(row.original, (l) => l.receivedQty) ? (
+            <span className="tabular-nums">
+              <Num value={sumReturnLines(row.original, (l) => l.goodQty)} /> /{' '}
+              <Num value={sumReturnLines(row.original, (l) => l.defectQty)} />
+            </span>
+          ) : (
+            <Empty />
+          ),
+      }),
+      col.accessor((o) => staging(o.returnNo).stagingQty, {
+        id: 'stagingQty',
+        header: t('insight.stagingQty'),
+        enableSorting: true,
+        meta: { align: 'right' },
+        cell: ({ getValue }) => (getValue() ? <Num value={getValue()} /> : <Empty />),
+      }),
+      col.display({
+        id: 'returnStaging',
+        header: t('insight.returnStaging'),
+        cell: ({ row }) => <ListCell values={staging(row.original.returnNo).stagingCodes} />,
+      }),
+      col.display({
+        id: 'pendingContainers',
+        header: t('insight.pendingContainers'),
+        cell: ({ row }) => <ListCell values={staging(row.original.returnNo).pendingContainers} />,
+      }),
+      col.accessor((o) => staging(o.returnNo).oldestSince ?? '', {
+        id: 'stagedFor',
+        header: t('insight.stagedFor'),
+        enableSorting: true,
+        cell: ({ getValue }) => <StagedFor since={getValue() || undefined} />,
+      }),
       col.accessor('upstreamNo', { header: t('return.upstreamNo') }),
       col.accessor('originalOutboundNo', {
         header: t('return.originalOutboundNo'),
@@ -123,8 +191,14 @@ export function ReturnListPage() {
         header: t('alignment.creationMethod'),
         cell: ({ row }) => t(`alignment.method${returnCreationMethod(row.original)}`),
       }),
-      col.accessor('originalSalesNo', { header: t('alignment.originalSalesNo') }),
-      col.accessor('returnReason', { header: t('alignment.returnReason') }),
+      col.accessor('originalSalesNo', {
+        header: t('alignment.originalSalesNo'),
+        cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
+      }),
+      col.accessor('returnReason', {
+        header: t('alignment.returnReason'),
+        cell: ({ getValue }) => getValue() || <Empty />,
+      }),
       col.display({
         id: 'receiptProgress',
         header: t('alignment.receiptProgress'),
@@ -177,7 +251,7 @@ export function ReturnListPage() {
         ),
       }),
     ])
-  }, [customerCode, customerName, list.listSearch, navigate, t])
+  }, [customerCode, customerName, list.listSearch, navigate, t, sku, staging])
 
   return (
     <PageContainer
@@ -224,13 +298,17 @@ export function ReturnListPage() {
                 />
               </FilterItem>
               <FilterItem label={t('alignment.returnReason')}>
-                <OptionSelect
-                  allOption
+                <Input
                   value={draft.returnReason}
-                  onValueChange={(v) => setDraft({ ...draft, returnReason: v })}
-                  options={[...new Set(orders.map((o) => o.returnReason).filter((v): v is string => Boolean(v)))].map(
-                    (v) => ({ value: v, label: v }),
-                  )}
+                  placeholder={t('common.inputPlaceholder')}
+                  onChange={(e) => setDraft({ ...draft, returnReason: e.target.value })}
+                />
+              </FilterItem>
+              <FilterItem label={t('insight.returnBuyer')}>
+                <Input
+                  value={draft.buyerName}
+                  placeholder={t('common.inputPlaceholder')}
+                  onChange={(e) => setDraft({ ...draft, buyerName: e.target.value })}
                 />
               </FilterItem>
               <FilterItem label={t('alignment.originalSalesNo')}>
@@ -318,6 +396,17 @@ export function ReturnListPage() {
           getRowId={(o) => o.returnNo}
           selectable={false}
           emptyText={t('common.noData')}
+          columnsKey={domestic ? 'return-domestic' : 'return-overseas'}
+          initialColumnVisibility={{
+            skuCount: false,
+            upstreamNo: false,
+            returnStaging: false,
+            putaway: false,
+            received: false,
+            rejected: false,
+            planned: false,
+            originalOutboundNo: !domestic,
+          }}
         />
       </Panel>
       {forecastOpen && (

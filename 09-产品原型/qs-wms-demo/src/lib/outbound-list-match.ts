@@ -1,4 +1,7 @@
+import { nowMs } from '@/lib/clock'
+import { dueBucket } from '@/lib/fulfillment'
 import { FILTER_ALL } from '@/lib/master-data'
+import { isShortOrder } from '@/lib/outbound-open'
 import type {
   OutboundOrder,
   OutboundPickTask,
@@ -35,6 +38,8 @@ function inDateRange(iso: string | undefined, from: string, to: string): boolean
 const anyOf = (value: string, filter: string) => filter === FILTER_ALL || value === filter
 
 export interface OrderListFilters {
+  /** 重点关注：滞留、超时、临近截止、缺量 */
+  focus: string
   no: string
   upstream: string
   type: string
@@ -46,12 +51,19 @@ export interface OrderListFilters {
   carrier: string
   recipient: string
   waybill: string
+  platform: string
+  deliveryMode: string
+  /** 客户名称、编码或销售订单号 */
+  buyer: string
+  appointmentFrom: string
+  appointmentTo: string
   shippedFrom: string
   shippedTo: string
   cancelledFrom: string
   cancelledTo: string
 }
 export const emptyOrderListFilters: OrderListFilters = {
+  focus: FILTER_ALL,
   no: '',
   upstream: '',
   type: FILTER_ALL,
@@ -63,6 +75,11 @@ export const emptyOrderListFilters: OrderListFilters = {
   carrier: FILTER_ALL,
   recipient: '',
   waybill: '',
+  platform: FILTER_ALL,
+  deliveryMode: FILTER_ALL,
+  buyer: '',
+  appointmentFrom: '',
+  appointmentTo: '',
   shippedFrom: '',
   shippedTo: '',
   cancelledFrom: '',
@@ -72,6 +89,14 @@ export interface OrderListContext {
   channels?: { code: string; carrierCode: string }[]
   verifications?: OutboundVerification[]
   handovers?: OutboundHandover[]
+  tasks?: OutboundPickTask[]
+  /** 判断截止用的当前时间 */
+  now?: number
+}
+function matchFocus(o: OutboundOrder, focus: string, context: OrderListContext): boolean {
+  if (focus === FILTER_ALL) return true
+  if (focus === 'SHORT') return isShortOrder(o, context.tasks ?? [])
+  return dueBucket(o, context.now ?? nowMs()) === focus
 }
 export function orderWaybills(o: OutboundOrder, context: OrderListContext): string[] {
   return [
@@ -90,6 +115,7 @@ export function matchOrder(
 ) {
   return (
     o.warehouseCode === warehouseCode &&
+    matchFocus(o, f.focus, context) &&
     matchesDocNo(o.no, f.no) &&
     contains(o.upstreamNo, f.upstream) &&
     anyOf(o.type, f.type) &&
@@ -100,17 +126,39 @@ export function matchOrder(
     (f.carrier === FILTER_ALL || context.channels?.find((c) => c.code === o.channelCode)?.carrierCode === f.carrier) &&
     (!f.recipient.trim() || contains(o.recipient, f.recipient) || contains(o.phone, f.recipient)) &&
     (!f.waybill.trim() || orderWaybills(o, context).some((v) => contains(v, f.waybill))) &&
+    (f.platform === FILTER_ALL || o.platform === f.platform) &&
+    (f.deliveryMode === FILTER_ALL || o.deliveryMode === f.deliveryMode) &&
+    (!f.buyer.trim() || [o.trade?.buyerName, o.trade?.buyerCode, o.trade?.salesNo].some((v) => contains(v, f.buyer))) &&
+    inDateRange(o.trade?.appointmentAt ?? o.headHaul?.loadingAt, f.appointmentFrom, f.appointmentTo) &&
     inDateRange(o.shippedAt, f.shippedFrom, f.shippedTo) &&
     inDateRange(o.cancelledAt, f.cancelledFrom, f.cancelledTo)
   )
 }
 
-export interface WaveListFilters {
+/** 波次、拣货任务按成员单汇总出的订单类型、渠道、拣货人筛选 */
+export interface WorkFilters {
+  orderType: string
+  channel: string
+  picker: string
+}
+const emptyWorkFilters: WorkFilters = { orderType: FILTER_ALL, channel: FILTER_ALL, picker: '' }
+export function matchWork(
+  work: { types: string[]; channelCodes: string[]; pickers: string[] },
+  f: WorkFilters,
+): boolean {
+  return (
+    (f.orderType === FILTER_ALL || work.types.includes(f.orderType)) &&
+    (f.channel === FILTER_ALL || work.channelCodes.includes(f.channel)) &&
+    (!f.picker.trim() || work.pickers.some((p) => contains(p, f.picker)))
+  )
+}
+
+export interface WaveListFilters extends WorkFilters {
   no: string
   orderNo: string
   customerId: string
 }
-export const emptyWaveListFilters: WaveListFilters = { no: '', orderNo: '', customerId: FILTER_ALL }
+export const emptyWaveListFilters: WaveListFilters = { ...emptyWorkFilters, no: '', orderNo: '', customerId: FILTER_ALL }
 export function matchWave(w: OutboundWave, warehouseCode: string, f: WaveListFilters) {
   return (
     w.warehouseCode === warehouseCode &&
@@ -120,13 +168,14 @@ export function matchWave(w: OutboundWave, warehouseCode: string, f: WaveListFil
   )
 }
 
-export interface TaskListFilters {
+export interface TaskListFilters extends WorkFilters {
   no: string
   orderNo: string
   source: string
   customerId: string
 }
 export const emptyTaskListFilters: TaskListFilters = {
+  ...emptyWorkFilters,
   no: '',
   orderNo: '',
   source: FILTER_ALL,

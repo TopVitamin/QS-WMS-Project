@@ -18,6 +18,8 @@ export interface WebVerifySession {
   containerNo: string
   parentContainerNo?: string
   weight: string
+  /** B2C 当前箱已扫的包材编码 */
+  packMaterial?: string
   /** 复核备注（PDA 装箱页可填） */
   remark?: string
 }

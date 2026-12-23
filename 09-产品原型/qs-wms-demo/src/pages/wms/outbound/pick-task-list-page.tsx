@@ -14,14 +14,16 @@ import { StatusTabs } from '@/components/biz/status-tabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { outboundPickStatusMeta, pickSourceMeta } from '@/config/status'
+import { useIsDomestic, usePickWorkInsight } from '@/hooks/use-doc-insight'
 import { useUrlListState } from '@/hooks/use-url-list-state'
 import { taskOwnerDoc, taskTotals } from '@/lib/outbound-derive'
-import { emptyTaskListFilters, matchTask } from '@/lib/outbound-list-match'
+import { emptyTaskListFilters, matchTask, matchWork } from '@/lib/outbound-list-match'
 import { codeNameText } from '@/lib/typography'
 import { useDb, useLookups } from '@/mock/db'
 import { openTask } from '@/mock/outbound-actions'
 import { useSettings } from '@/stores/settings'
 import type { OutboundPickTask, PickStatus } from '@/types/outbound'
+import { WorkFilterItems, workColumns, workHidden } from './work-insight'
 
 const STATUSES: PickStatus[] = ['PENDING_PICK', 'PICKING', 'COMPLETED', 'CLOSED']
 const SOURCES: OutboundPickTask['source'][] = ['ORDER', 'WAVE', 'SUPPLEMENT']
@@ -33,13 +35,16 @@ export function OutboundPickTaskListPage() {
   const warehouseCode = useSettings((s) => s.warehouseCode)
   const tasks = useDb((s) => s.outboundPickTasks)
   const customers = useDb((s) => s.customers)
+  const channels = useDb((s) => s.channelMasters)
+  const workOf = usePickWorkInsight()
+  const domestic = useIsDomestic()
   const { customerCode, customerName } = useLookups()
   const list = useUrlListState(emptyTaskListFilters, STATUSES)
   const { draft, setDraft, listSearch } = list
 
   const filtered = useMemo(
-    () => tasks.filter((x) => matchTask(x, warehouseCode, list.filters)),
-    [tasks, warehouseCode, list.filters],
+    () => tasks.filter((x) => matchTask(x, warehouseCode, list.filters) && matchWork(workOf([x]), list.filters)),
+    [tasks, warehouseCode, list.filters, workOf],
   )
   const rows = useMemo(() => {
     const base = list.tab === 'ALL' ? filtered : filtered.filter((x) => x.status === list.tab)
@@ -51,6 +56,11 @@ export function OutboundPickTaskListPage() {
     count: s === 'ALL' ? filtered.length : filtered.filter((x) => x.status === s).length,
   }))
 
+  const workOfTask = useMemo(() => {
+    const map = new Map(filtered.map((x) => [x.no, workOf([x])]))
+    return (x: OutboundPickTask) => map.get(x.no) ?? workOf([x])
+  }, [filtered, workOf])
+
   const columns = useMemo(() => {
     const col = createDataColumns<OutboundPickTask>()
     const qty = (id: 'planned' | 'picked' | 'short', header: string) =>
@@ -61,6 +71,7 @@ export function OutboundPickTaskListPage() {
         meta: { align: 'right' },
         cell: ({ getValue }) => <Num value={getValue()} />,
       })
+    const work = workColumns(col, t, workOfTask, channels)
     return col.columns([
       col.accessor('no', {
         header: t('outbound.ui.taskNo'),
@@ -98,9 +109,12 @@ export function OutboundPickTaskListPage() {
           <CodeName code={customerCode(getValue())} name={customerName(getValue())} className="max-w-52" />
         ),
       }),
+      ...work.order,
+      ...work.pick,
       qty('planned', t('outbound.ui.planned')),
       qty('picked', t('outbound.ui.pickedQty')),
       qty('short', t('outbound.ui.short')),
+      ...work.people,
       col.accessor('createdAt', {
         header: t('outbound.ui.createdAt'),
         enableSorting: true,
@@ -137,7 +151,7 @@ export function OutboundPickTaskListPage() {
         ),
       }),
     ])
-  }, [customerCode, customerName, listSearch, navigate, t])
+  }, [customerCode, customerName, listSearch, navigate, t, channels, workOfTask])
 
   return (
     <PageContainer
@@ -184,11 +198,20 @@ export function OutboundPickTaskListPage() {
               options={customers.map((c) => ({ value: c.id, label: codeNameText(c.code, c.name) }))}
             />
           </FilterItem>
+          <WorkFilterItems draft={draft} onChange={setDraft} />
         </FilterBar>
       </Panel>
       <Panel className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <StatusTabs items={tabItems} value={list.tab} onChange={list.setTab} />
-        <DataTable className="flex-1" data={rows} columns={columns} getRowId={(x) => x.no} selectable={false} />
+        <DataTable
+          className="flex-1"
+          data={rows}
+          columns={columns}
+          getRowId={(x) => x.no}
+          selectable={false}
+          columnsKey={domestic ? 'pick-domestic' : 'pick-overseas'}
+          initialColumnVisibility={workHidden(domestic)}
+        />
       </Panel>
     </PageContainer>
   )

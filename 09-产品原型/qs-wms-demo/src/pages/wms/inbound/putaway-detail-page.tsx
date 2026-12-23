@@ -1,20 +1,23 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { createDataColumns, DataTable } from '@/components/biz/data-table'
+import { DataTable } from '@/components/biz/data-table'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { BizCode, CodeName, DateTime, DocNo, Empty } from '@/components/biz/display'
+import { MeasureText, StagedFor } from '@/components/biz/doc-cells'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
-import { DetailSheet } from '@/components/biz/detail-sheet'
 import { DetailTitle, PageContainer, Panel, Section } from '@/components/biz/page-container'
 import { TagLabel } from '@/components/biz/status-badge'
 import { DetailSummaryBar } from '@/components/biz/summary-card'
 import { Button } from '@/components/ui/button'
 import { putawayOrderStatusMeta, qualityMeta } from '@/config/status'
-import { isPutawayOrderOpen, planQty, skuKindCount, submittedQty } from '@/lib/putaway'
+import { useSkuOf } from '@/hooks/use-doc-insight'
+import { measureGoods, putawayZones } from '@/lib/doc-insight'
+import { isPutawayOrderOpen, pendingSubmitQty, planQty, skuKindCount, submittedQty } from '@/lib/putaway'
+import { findContainer } from '@/mock/container-actions'
 import { useDb, useLookups } from '@/mock/db'
 import { useSettings } from '@/stores/settings'
-import type { PutawayActualLine, PutawayOrder } from '@/types/inbound'
+import type { PutawayOrder } from '@/types/inbound'
 import type { AuditLog } from '@/types/wms'
 import { auditLogColumns } from './audit-log-columns'
 import { usePutawayActualColumns, usePutawayPlanColumns } from './putaway-line-columns'
@@ -32,8 +35,11 @@ export function PutawayDetailPage() {
   const putawayOrders = useDb((s) => s.putawayOrders)
   const auditLogs = useDb((s) => s.auditLogs)
   const warehouseMasters = useDb((s) => s.warehouseMasters)
+  const containers = useDb((s) => s.containers)
+  const locations = useDb((s) => s.locations)
+  const inbounds = useDb((s) => s.inbounds)
+  const skuOf = useSkuOf()
   const { customerCode, customerName } = useLookups()
-  const [serialLine, setSerialLine] = useState<PutawayActualLine>()
 
   const order = putawayOrders.find((p) => p.putawayNo === putawayNo)
   const listSearch = (location.state as { listSearch?: string } | null)?.listSearch
@@ -55,6 +61,14 @@ export function PutawayDetailPage() {
   const planTotal = planQty(order)
   const submitted = submittedQty(order)
   const warehouseName = warehouseMasters.find((w) => w.code === order.warehouseCode)?.name
+  const container = order.containerNo ? findContainer(containers, order.warehouseCode, order.containerNo) : undefined
+  const zones = putawayZones(order, locations)
+  const supply = inbounds.find((o) => o.inboundNo === order.sourceNo)?.supply
+  const measure = measureGoods(
+    order.planLines.map((l) => ({ skuCode: l.skuCode, qty: l.planQty })),
+    order.customerId,
+    skuOf,
+  )
   const logs = auditLogs.filter((l) => l.refType === 'PUTAWAY' && l.refNo === order.putawayNo)
 
   return (
@@ -129,10 +143,40 @@ export function PutawayDetailPage() {
             <BizCode>{order.receiptNo}</BizCode>
           </DescriptionItem>
           <DescriptionItem label={t('inbound.workContainerNo')}>
-            {order.containerNo ? <BizCode>{order.containerNo}</BizCode> : t('putaway.noContainer')}
+            {order.containerNo ? (
+              <DocNo onClick={() => navigate(`/wms/master/containers/${encodeURIComponent(order.containerNo!)}`)}>
+                {order.containerNo}
+              </DocNo>
+            ) : (
+              t('putaway.noContainer')
+            )}
           </DescriptionItem>
-          <DescriptionItem label={t('putaway.stagingLocation')}>
+          <DescriptionItem label={t('insight.containerType')}>
+            {container ? t(`enum.containerType.${container.containerType}`) : <Empty />}
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.parentContainer')}>
+            {container?.parentContainerNo ? <BizCode>{container.parentContainerNo}</BizCode> : <Empty />}
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.moveFrom')}>
             <BizCode>{order.stagingLocationCode}</BizCode>
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.targetZone')}>
+            {zones.length ? <BizCode>{zones.join('、')}</BizCode> : <Empty />}
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.waited')}>
+            <StagedFor since={open ? order.createdAt : undefined} />
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.weight')}>
+            <MeasureText measure={measure} field="weight" />
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.volume')}>
+            <MeasureText measure={measure} field="volume" />
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.supplier')}>
+            {supply ? <CodeName code={supply.supplierCode} name={supply.supplierName} /> : <Empty />}
+          </DescriptionItem>
+          <DescriptionItem label={t('insight.purchaseNo')}>
+            {supply ? <BizCode>{supply.purchaseNo}</BizCode> : <Empty />}
           </DescriptionItem>
           <DescriptionItem label={t('common.createdAt')}>
             <DateTime value={order.createdAt} />
@@ -147,26 +191,18 @@ export function PutawayDetailPage() {
         </Descriptions>
       </Section>
 
-      <PutawayDetailTabs order={order} logs={logs} onViewSerials={setSerialLine} />
-
-      <SerialSheet line={serialLine} onClose={() => setSerialLine(undefined)} />
+      <PutawayDetailTabs order={order} logs={logs} />
     </PageContainer>
   )
 }
 
-function PutawayDetailTabs({
-  order,
-  logs,
-  onViewSerials,
-}: {
-  order: PutawayOrder
-  logs: AuditLog[]
-  onViewSerials: (line: PutawayActualLine) => void
-}) {
+function PutawayDetailTabs({ order, logs }: { order: PutawayOrder; logs: AuditLog[] }) {
   const { t } = useTranslation()
-  const planColumns = usePutawayPlanColumns()
-  const actualColumns = usePutawayActualColumns(order, onViewSerials)
+  const planColumns = usePutawayPlanColumns(order.customerId)
+  const actualColumns = usePutawayActualColumns(order)
   const logColumns = useMemo(() => auditLogColumns(t), [t])
+  /** 应上架明细只保留还没提交上架的行；整单提交后清空，历史数量看实际上架明细 */
+  const pendingPlanLines = order.planLines.filter((line) => pendingSubmitQty(order, line.lineNo) > 0)
 
   return (
     <DetailTabs
@@ -175,14 +211,15 @@ function PutawayDetailTabs({
         {
           value: 'plan',
           label: t('inbound.putawayPlanTab'),
-          count: order.planLines.length,
+          count: pendingPlanLines.length,
           content: (
             <DataTable
-              data={order.planLines}
+              data={pendingPlanLines}
               columns={planColumns}
               getRowId={(line) => String(line.lineNo)}
               selectable={false}
               paginate={false}
+              emptyText={t('putaway.planCleared')}
             />
           ),
         },
@@ -217,43 +254,5 @@ function PutawayDetailTabs({
         },
       ]}
     />
-  )
-}
-
-/** 序列号 Sheet：只读查看某条实际落位行关联的 SN */
-function SerialSheet({ line, onClose }: { line?: PutawayActualLine; onClose: () => void }) {
-  const { t } = useTranslation()
-  const rows = useMemo(() => (line?.serialNos ?? []).map((serialNo) => ({ serialNo })), [line])
-  const columns = useMemo(() => {
-    const col = createDataColumns<{ serialNo: string }>()
-    return col.columns([
-      col.accessor('serialNo', {
-        header: t('putaway.serialNo'),
-        cell: ({ getValue }) => <BizCode>{getValue()}</BizCode>,
-      }),
-    ])
-  }, [t])
-
-  return (
-    <DetailSheet
-      open={!!line}
-      onClose={onClose}
-      title={line ? t('putaway.serialTitle', { line: line.lineNo }) : ''}
-      description={
-        line ? `${t('inbound.targetLocation')} ${line.locationCode} · ${line.skuCode} · ${line.qty}` : undefined
-      }
-    >
-      {line && (
-        <DataTable
-          data={rows}
-          columns={columns}
-          getRowId={(row) => row.serialNo}
-          selectable={false}
-          showColumnSettings={false}
-          paginate={false}
-          emptyText={t('putaway.noSerials')}
-        />
-      )}
-    </DetailSheet>
   )
 }

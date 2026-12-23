@@ -5,6 +5,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { createDataColumns, DataTable } from '@/components/biz/data-table'
 import { BizCode, CodeName, DateTime, Empty, Num } from '@/components/biz/display'
+import { ListCell, StagedFor } from '@/components/biz/doc-cells'
+import { ProductCell } from '@/components/biz/product-cell'
 import { DetailTabs } from '@/components/biz/detail-tabs'
 import { DescriptionItem, Descriptions } from '@/components/biz/descriptions'
 import { DetailOverview, DetailTitle, PageContainer, Section } from '@/components/biz/page-container'
@@ -13,12 +15,24 @@ import { SummaryCard, SummaryMetrics } from '@/components/biz/summary-card'
 import { Button } from '@/components/ui/button'
 import { containerStatusMeta, containerTypeMeta } from '@/config/status'
 import { containerContents, containerRelatedDocs, containerSummary } from '@/lib/container-derive'
+import {
+  childContainers,
+  containerLocations,
+  containerSourceEvent,
+  containerStaySince,
+  containerStep,
+  type ContainerTrackEvent,
+} from '@/lib/container-insight'
+import { measureGoods } from '@/lib/doc-insight'
+import { useContainerTracks, useSkuOf } from '@/hooks/use-doc-insight'
+import { DocLink } from '@/pages/wms/inventory/inventory-shared'
 import { containerIdOf } from '@/lib/container-id'
 import { findContainer } from '@/mock/container-actions'
 import { useDb, useLookups } from '@/mock/db'
 import { useCurrentWarehouse, useSettings } from '@/stores/settings'
 import type { ContainerContentLine } from '@/lib/container-derive'
 import { ContainerStatusDialog } from './container-dialogs'
+import { Usage } from './container-cells'
 
 export function ContainerDetailPage() {
   const { t } = useTranslation()
@@ -32,6 +46,8 @@ export function ContainerDetailPage() {
   const container = findContainer(db.containers, warehouseCode, containerNo ?? '')
   const inventoryAction = useDb((s) => s.inventoryAction)
   const { customerCode, customerName } = useLookups()
+  const trackOf = useContainerTracks()
+  const skuOf = useSkuOf()
   const [statusOpen, setStatusOpen] = useState(false)
 
   if (!container) {
@@ -50,6 +66,16 @@ export function ContainerDetailPage() {
   const contents = containerContents(container, db)
   const summary = containerSummary(contents)
   const docs = containerRelatedDocs(container, db)
+  const track = trackOf(container)
+  const step = containerStep(container, summary.qty)
+  const sourceNo = containerSourceEvent(track)?.refNo
+  const measure = measureGoods(contents, container.customerId, skuOf)
+  const locations = containerLocations(
+    container,
+    contents,
+    db.warehouseMasters.find((w) => w.code === container.warehouseCode)?.outboundStagingLocation,
+  )
+  const children = childContainers(container, db.containers)
   const logs = db.auditLogs.filter((l) => l.refNo === `${container.warehouseCode}/${container.containerNo}`)
 
   return (
@@ -160,7 +186,7 @@ export function ContainerDetailPage() {
                   <BizCode>{container.warehouseCode}</BizCode>
                 </DescriptionItem>
                 <DescriptionItem label={t('container.currentLocation')}>
-                  {container.currentLocationCode ? <BizCode>{container.currentLocationCode}</BizCode> : <Empty />}
+                  <ListCell values={locations} />
                 </DescriptionItem>
                 <DescriptionItem label={t('container.parent')}>
                   {container.parentContainerNo ? <BizCode>{container.parentContainerNo}</BizCode> : <Empty />}
@@ -191,6 +217,47 @@ export function ContainerDetailPage() {
           </div>
         </DetailOverview>
 
+        <Section title={t('insight.sectionContainerUse')}>
+          <Descriptions columns={4}>
+            <DescriptionItem label={t('insight.step')}>{t(`insight.stepName.${step}`)}</DescriptionItem>
+            <DescriptionItem label={t('insight.stay')}>
+              <StagedFor since={containerStaySince(container, track)} />
+            </DescriptionItem>
+            <DescriptionItem label={t('insight.sourceDoc')}>
+              {sourceNo ? <DocLink no={sourceNo} /> : <Empty />}
+            </DescriptionItem>
+            <DescriptionItem label={t('insight.supplierCartonNo')}>
+              {container.supplierCartonNo ? <BizCode>{container.supplierCartonNo}</BizCode> : <Empty />}
+            </DescriptionItem>
+            <DescriptionItem label={t('insight.pieces')}>
+              <Usage used={summary.qty} limit={container.maxPieces} />
+            </DescriptionItem>
+            <DescriptionItem label={`${t('insight.weightLimit')} (kg)`}>
+              <Usage used={measure?.weightKg ?? 0} limit={container.maxWeightKg} digits={1} />
+            </DescriptionItem>
+            <DescriptionItem label={`${t('insight.volumeLimit')} (m³)`}>
+              <Usage used={measure?.volumeM3 ?? 0} limit={container.maxVolumeM3} digits={2} />
+            </DescriptionItem>
+            <DescriptionItem label={t('insight.children')} multiline>
+              {children.length ? (
+                <span className="flex flex-wrap gap-x-3 gap-y-1">
+                  {children.map((c) => (
+                    <Link
+                      key={c.containerNo}
+                      className="text-primary hover:underline"
+                      to={`/wms/master/containers/${encodeURIComponent(c.containerNo)}?wh=${encodeURIComponent(c.warehouseCode)}`}
+                    >
+                      <BizCode>{c.containerNo}</BizCode>
+                    </Link>
+                  ))}
+                </span>
+              ) : (
+                <Empty />
+              )}
+            </DescriptionItem>
+          </Descriptions>
+        </Section>
+
         <DetailTabs
           param="tab"
           items={[
@@ -198,7 +265,13 @@ export function ContainerDetailPage() {
               value: 'content',
               label: t('container.content'),
               count: contents.length,
-              content: <ContentTable contents={contents} />,
+              content: <ContentTable contents={contents} customerId={container.customerId} />,
+            },
+            {
+              value: 'track',
+              label: t('insight.track'),
+              count: track.length,
+              content: <TrackTable track={track} />,
             },
             {
               value: 'docs',
@@ -241,21 +314,28 @@ export function ContainerDetailPage() {
   )
 }
 
-function ContentTable({ contents }: { contents: ContainerContentLine[] }) {
+function ContentTable({ contents, customerId }: { contents: ContainerContentLine[]; customerId: string }) {
   const { t } = useTranslation()
+  const { sku } = useLookups()
   const col = createDataColumns<ContainerContentLine>()
   return (
     <DataTable
       data={contents}
       columns={col.columns([
-        col.accessor('skuCode', { header: t('common.sku'), cell: ({ getValue }) => <BizCode>{getValue()}</BizCode> }),
+        col.accessor('skuCode', {
+          header: t('common.sku'),
+          cell: ({ getValue }) => {
+            const master = sku(getValue(), customerId)
+            return <ProductCell code={getValue()} barcode={master?.barcode} name={master?.name} />
+          },
+        }),
         col.accessor('batchNo', {
           header: t('inbound.batchNo'),
-          cell: ({ getValue }) => (getValue ? <BizCode>{getValue()}</BizCode> : <Empty />),
+          cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
         }),
         col.accessor('productionDate', {
           header: t('inventory.productionDate'),
-          cell: ({ getValue }) => getValue ?? <Empty />,
+          cell: ({ getValue }) => getValue() || <Empty />,
         }),
         col.accessor('qualityType', {
           header: t('container.quality'),
@@ -263,7 +343,7 @@ function ContentTable({ contents }: { contents: ContainerContentLine[] }) {
         }),
         col.accessor('locationCode', {
           header: t('container.currentLocation'),
-          cell: ({ getValue }) => (getValue ? <BizCode>{getValue()}</BizCode> : <Empty />),
+          cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
         }),
         col.accessor('qty', {
           header: t('container.pieceCount'),
@@ -283,6 +363,42 @@ function ContentTable({ contents }: { contents: ContainerContentLine[] }) {
       getRowId={(l) =>
         `${l.skuCode}:${l.batchNo ?? ''}:${l.productionDate ?? ''}:${l.qualityType}:${l.locationCode ?? ''}:${l.source}`
       }
+    />
+  )
+}
+
+function TrackTable({ track }: { track: ContainerTrackEvent[] }) {
+  const { t } = useTranslation()
+  const col = createDataColumns<ContainerTrackEvent>()
+  return (
+    <DataTable
+      data={track}
+      emptyText={t('insight.trackEmpty')}
+      columns={col.columns([
+        col.accessor('at', { header: t('insight.trackAt'), cell: ({ getValue }) => <DateTime value={getValue()} /> }),
+        col.accessor('type', {
+          header: t('insight.trackType'),
+          cell: ({ getValue }) => t(`insight.trackEvent.${getValue()}`),
+        }),
+        col.accessor('refNo', {
+          header: t('container.docNo'),
+          cell: ({ getValue }) => (getValue() ? <DocLink no={getValue()!} /> : <Empty />),
+        }),
+        col.accessor('locationCode', {
+          header: t('inventory.location'),
+          cell: ({ getValue }) => (getValue() ? <BizCode>{getValue()}</BizCode> : <Empty />),
+        }),
+        col.accessor('qty', {
+          header: t('container.pieceCount'),
+          meta: { align: 'right' },
+          cell: ({ getValue }) => (getValue() ? <Num value={getValue()!} /> : <Empty />),
+        }),
+        col.accessor('operator', {
+          header: t('common.operator'),
+          cell: ({ getValue }) => getValue() || <Empty />,
+        }),
+      ])}
+      getRowId={(e) => `${e.type}:${e.at}:${e.refNo ?? ''}:${e.locationCode ?? ''}`}
     />
   )
 }

@@ -1,4 +1,4 @@
-import { isInboundArrivalMethod } from '@/types/inbound'
+import { nowIso, resetDemoClock } from '@/lib/clock'
 import { withActionAudit } from '@/lib/action-audit'
 import { useMemo } from 'react'
 import { create } from 'zustand'
@@ -7,14 +7,12 @@ import { applyInventoryAction, inventoryAuditRef, type InventoryTerminal } from 
 import type { InventoryCommand } from '@/types/inventory'
 import type { OutboundCommand } from '@/types/outbound'
 import { persist } from 'zustand/middleware'
-import { findSkuMaster } from '@/lib/sku-master'
 import { canConfirmReceiptClose, recomputeInboundOrder, syncInboundPutawayFromOrders } from '@/lib/inbound-derive'
 import type {
   AuditLog,
   CarrierMaster,
   ChannelMaster,
   CustomerMaster,
-  InboundOrder,
   LocationMaster,
   MasterPushMessage,
   Sku,
@@ -25,8 +23,6 @@ import type {
 } from '@/types/wms'
 import type {
   ContainerReceiptLineInput,
-  InboundMessage,
-  InboundMessageAction,
   InboundResult,
   NewSkuRecord,
   ReceiptContainerInput,
@@ -34,7 +30,20 @@ import type {
 } from '@/types/inbound'
 import type { PutawayRule, PutawayRuleInput } from '@/types/putaway-rule'
 import { validatePutawayRule } from '@/lib/putaway-rule-engine'
+import { validateWaveRule } from '@/lib/wave-rule'
+import { validateAllocationRule } from '@/lib/allocation-rule'
+import type { WaveRule, WaveRuleInput } from '@/types/wave-rule'
+import type { AllocationRule, AllocationRuleInput } from '@/types/allocation-rule'
+import { createWaveRules } from './seeds/wave-rules'
+import { createAllocationRules } from './seeds/allocation-rules'
 import { applyContainerReceipt, applyReceipt } from './inbound-receive-actions'
+import {
+  cancelInboundInstruction,
+  changeInboundInstruction,
+  pushInboundInstruction,
+  type InboundRequestInput,
+  type MockPushInboundInput,
+} from './inbound-instruction-actions'
 import {
   applyConfirmPutawayEntry,
   applyRemovePutawayLine,
@@ -53,6 +62,8 @@ import { currentOperator } from './current-operator'
 import { createMasterActions } from './master-actions'
 import { migrateContainerReferences } from './container-migration'
 import { migrateInventoryProductionDates } from './production-date-migration'
+import { migrateDomesticWarehouse } from './domestic-warehouse-migration'
+import { migrateLocationMasters } from './location-master-migration'
 import {
   bindContainerAction,
   createContainerAction,
@@ -65,23 +76,6 @@ import {
 // SeedData includes receiptRecords / putawayOrders / inboundExceptions
 
 type ActionResult = { ok: true } | { ok: false; errorKey: string; params?: Record<string, string | number> }
-
-export interface MockPushInboundInput {
-  customerId: string
-  warehouseCode: string
-  bizType: InboundOrder['bizType']
-  upstreamNo: string
-  /** 完整 Mock 台用 items；保留 skuCode/plannedQty 兼容旧的单行快速推单 */
-  items?: { skuCode: string; plannedQty: number }[]
-  skuCode?: string
-  plannedQty?: number
-  messageSource?: string
-  cartonMarks?: string[]
-  arrivalMethod?: InboundOrder['arrivalMethod']
-  containerNo?: string
-  trackingNos?: string
-  etaAt?: string
-}
 
 interface DbActions {
   outboundAction: (
@@ -99,19 +93,11 @@ interface DbActions {
   confirmReceiptClose: (inboundNo: string, operator: string) => ActionResult
   mockPushInboundInstruction: (input: MockPushInboundInput) => ActionResult & { inboundNo?: string }
   /** 上游明细变更：仅待收货且零实收可变更 */
-  mockChangeInboundInstruction: (input: {
-    inboundNo: string
-    messageId?: string
-    version?: number
-    items: { skuCode: string; plannedQty: number }[]
-  }) => ActionResult
+  mockChangeInboundInstruction: (
+    input: InboundRequestInput & { items: { skuCode: string; plannedQty: number }[] },
+  ) => ActionResult
   /** 上游取消：仅整单零实收可受理 */
-  mockCancelInboundInstruction: (input: {
-    inboundNo: string
-    messageId?: string
-    version?: number
-    reason?: string
-  }) => ActionResult
+  mockCancelInboundInstruction: (input: InboundRequestInput & { reason?: string }) => ActionResult
   /** 重试入库完成结果回传（Demo 只重试已有结果） */
   retryInboundResult: (inboundNo: string) => ActionResult
   /** 退货收货（管理端与 PDA 共用）：一次提交含 1～N 个容器，生成退货收货记录、异常与共用上架单 */
@@ -318,11 +304,16 @@ interface DbActions {
   createPutawayRule: (input: PutawayRuleInput) => ActionResult & { code?: string }
   updatePutawayRule: (code: string, input: PutawayRuleInput) => ActionResult
   setPutawayRuleStatus: (code: string, status: UsageStatus) => ActionResult
+  createWaveRule: (input: WaveRuleInput) => ActionResult & { code?: string }
+  updateWaveRule: (code: string, input: WaveRuleInput) => ActionResult
+  setWaveRuleStatus: (code: string, status: UsageStatus) => ActionResult
+  createAllocationRule: (input: AllocationRuleInput) => ActionResult & { code?: string }
+  updateAllocationRule: (code: string, input: AllocationRuleInput) => ActionResult
+  setAllocationRuleStatus: (code: string, status: UsageStatus) => ActionResult
 }
 
 export type DbState = SeedData & DbActions
 
-const nowIso = () => new Date().toISOString()
 const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 
 function normalizePutawayRule(input: PutawayRuleInput): PutawayRuleInput {
@@ -356,13 +347,6 @@ function putawayRuleError(
   }
 }
 
-function nextInboundNo(inbounds: InboundOrder[]): string {
-  return nextDocNo(
-    'IB',
-    inbounds.map((o) => o.inboundNo),
-  )
-}
-
 /** 整单完成时生成一次结果；取消单不回传完成结果 */
 function ensureInboundResults(state: SeedData): Pick<SeedData, 'inboundResults'> | undefined {
   const existing = new Set(state.inboundResults.map((r) => r.inboundNo))
@@ -384,25 +368,17 @@ function ensureInboundResults(state: SeedData): Pick<SeedData, 'inboundResults'>
   return added.length ? { inboundResults: [...added, ...state.inboundResults] } : undefined
 }
 
-function inboundMessage(
-  action: InboundMessageAction,
-  upstreamNo: string,
-  version: number,
-  status: InboundMessage['status'],
-  inboundNo?: string,
-  errorKey?: string,
-  params?: Record<string, string | number>,
-): InboundMessage {
-  return {
-    id: uid(`MSG-${action}`),
-    upstreamNo,
-    version,
-    action,
-    status,
-    inboundNo,
-    errorKey,
-    params,
-    at: nowIso(),
+/** 修改 seed 或数据结构后 +1，并按本次变更决定迁移旧数据或重建种子 */
+const DB_VERSION = 51
+
+const DB_NAME = 'qs-wms-demo-db'
+
+/** 本地已有同版本数据时不必再造一遍种子（每次打开省一百多毫秒）；zustand 把 version 写在最后，看结尾就够 */
+function hasCurrentData(): boolean {
+  try {
+    return localStorage.getItem(DB_NAME)?.endsWith(`"version":${DB_VERSION}}`) ?? false
+  } catch {
+    return false
   }
 }
 
@@ -476,7 +452,7 @@ export const useDb = create<DbState>()(
 
       return withActionAudit(
         {
-          ...createSeedData(),
+          ...(hasCurrentData() ? ({} as SeedData) : createSeedData()),
           ...createMasterActions(get, set),
           outboundAction: (command, operator) => {
             get().inventoryAction({ type: 'PROCESS_EXPIRED_CONVERSIONS' }, 'SYSTEM', 'SYSTEM')
@@ -514,6 +490,7 @@ export const useDb = create<DbState>()(
           },
 
           resetDemo: () => {
+            resetDemoClock()
             const seed = createSeedData()
             set({
               ...seed,
@@ -558,190 +535,21 @@ export const useDb = create<DbState>()(
           },
 
           mockPushInboundInstruction: (input) => {
-            const state = get()
-            if (input.arrivalMethod !== undefined && !isInboundArrivalMethod(input.arrivalMethod))
-              return { ok: false, errorKey: 'alignment.invalidArrivalMethod' }
-            if (!input.customerId) return { ok: false, errorKey: 'inbound.mock.ownerRequired' }
-            if (!input.upstreamNo.trim()) return { ok: false, errorKey: 'inbound.mock.upstreamRequired' }
-            const items = input.items?.length
-              ? input.items
-              : input.skuCode && input.plannedQty
-                ? [{ skuCode: input.skuCode, plannedQty: input.plannedQty }]
-                : []
-            if (
-              items.length === 0 ||
-              new Set(items.map((i) => i.skuCode)).size !== items.length ||
-              items.some((i) => !Number.isInteger(i.plannedQty) || i.plannedQty <= 0)
-            ) {
-              return { ok: false, errorKey: 'inbound.mock.qtyInvalid' }
-            }
-            const owner = state.customerMasters.find((c) => c.id === input.customerId)
-            for (const item of items) {
-              const sku = owner ? findSkuMaster(state.skuMasters, owner.code, item.skuCode) : undefined
-              if (!sku || sku.status !== 'ENABLED') return { ok: false, errorKey: 'inbound.mock.skuInvalid' }
-            }
-            /** 按「来源＋业务类型＋上游单号」定位；重复指令返回原单，不新增 */
-            const dup = state.inbounds.find(
-              (o) =>
-                o.customerId === input.customerId &&
-                o.bizType === input.bizType &&
-                o.upstreamNo === input.upstreamNo.trim(),
-            )
-            if (dup) return { ok: true, inboundNo: dup.inboundNo }
-
-            const inboundNo = nextInboundNo(state.inbounds)
-            const ts = nowIso()
-            const order = recomputeInboundOrder({
-              inboundNo,
-              customerId: input.customerId,
-              warehouseCode: input.warehouseCode,
-              bizType: input.bizType,
-              upstreamNo: input.upstreamNo.trim(),
-              messageSource: input.messageSource ?? 'OMS Mock',
-              cartonMarks: input.cartonMarks,
-              arrivalMethod: input.arrivalMethod,
-              containerNo: input.containerNo,
-              trackingNos: input.trackingNos,
-              etaAt: input.etaAt,
-              receiptCloseFlag: 'NOT_CONFIRMED',
-              status: 'PENDING_RECEIVE',
-              items: items.map((item, i) => ({
-                lineNo: i + 1,
-                skuCode: item.skuCode,
-                plannedQty: item.plannedQty,
-                receivedQty: 0,
-                rejectedQty: 0,
-                goodQty: 0,
-                defectQty: 0,
-                putawayQty: 0,
-                status: 'PENDING_RECEIVE',
-              })),
-              createdAt: ts,
-              updatedAt: ts,
-            })
-            set({
-              inbounds: [order, ...state.inbounds],
-              inboundMessages: [
-                inboundMessage('CREATE', input.upstreamNo.trim(), 0, 'ACCEPTED', inboundNo),
-                ...state.inboundMessages,
-              ],
-              auditLogs: appendAudit({
-                refType: 'INBOUND',
-                refNo: inboundNo,
-                action: 'INBOUND_MOCK_PUSH',
-                operator: currentOperator(),
-                detail: input.upstreamNo,
-              }),
-            })
-            return { ok: true, inboundNo }
+            const { patch, result } = pushInboundInstruction(get(), input, currentOperator(), nowIso())
+            if (patch) set(patch)
+            return result
           },
 
-          mockChangeInboundInstruction: ({ inboundNo, messageId, version = 1, items }) => {
-            const state = get()
-            const order = state.inbounds.find((o) => o.inboundNo === inboundNo)
-            if (!order) return { ok: false, errorKey: 'error.inboundNotFound' }
-            const prior = messageId ? state.inboundMessages.find((m) => m.id === messageId) : undefined
-            if (prior)
-              return prior.status === 'ACCEPTED'
-                ? { ok: true }
-                : { ok: false, errorKey: prior.errorKey ?? 'inbound.changeBlocked' }
-            const rejectChange = (errorKey: string) => {
-              set({
-                inboundMessages: [
-                  inboundMessage('CHANGE', order.upstreamNo, version, 'REJECTED', inboundNo, errorKey),
-                  ...state.inboundMessages,
-                ],
-              })
-              return { ok: false, errorKey }
-            }
-            if (order.status !== 'PENDING_RECEIVE' || order.items.some((l) => l.receivedQty > 0 || l.rejectedQty > 0)) {
-              return rejectChange('inbound.changeBlocked')
-            }
-            if (
-              items.length === 0 ||
-              new Set(items.map((i) => i.skuCode)).size !== items.length ||
-              items.some((i) => !Number.isInteger(i.plannedQty) || i.plannedQty <= 0)
-            ) {
-              return rejectChange('inbound.changeInvalid')
-            }
-            for (const item of items) {
-              const master = state.skuMasters.find((m) => m.customerId === order.customerId && m.code === item.skuCode)
-              if (!master || master.status !== 'ENABLED') return rejectChange('inbound.changeSkuInvalid')
-            }
-            const ts = nowIso()
-            const next: InboundOrder = recomputeInboundOrder({
-              ...order,
-              items: items.map((item, i) => ({
-                lineNo: i + 1,
-                skuCode: item.skuCode,
-                plannedQty: item.plannedQty,
-                receivedQty: 0,
-                rejectedQty: 0,
-                goodQty: 0,
-                defectQty: 0,
-                putawayQty: 0,
-                status: 'PENDING_RECEIVE',
-              })),
-              updatedAt: ts,
-            })
-            set({
-              inbounds: state.inbounds.map((o) => (o.inboundNo === inboundNo ? next : o)),
-              inboundMessages: [
-                inboundMessage('CHANGE', order.upstreamNo, version, 'ACCEPTED', inboundNo),
-                ...state.inboundMessages,
-              ],
-              auditLogs: appendAudit({
-                refType: 'INBOUND',
-                refNo: inboundNo,
-                action: 'INBOUND_MOCK_CHANGE',
-                operator: currentOperator(),
-                detail: `${items.length} lines`,
-              }),
-            })
-            return { ok: true }
+          mockChangeInboundInstruction: (input) => {
+            const { patch, result } = changeInboundInstruction(get(), input, currentOperator(), nowIso())
+            if (patch) set(patch)
+            return result
           },
 
-          mockCancelInboundInstruction: ({ inboundNo, messageId, version = 1, reason }) => {
-            const state = get()
-            const order = state.inbounds.find((o) => o.inboundNo === inboundNo)
-            if (!order) return { ok: false, errorKey: 'error.inboundNotFound' }
-            const prior = messageId ? state.inboundMessages.find((m) => m.id === messageId) : undefined
-            if (prior)
-              return prior.status === 'ACCEPTED'
-                ? { ok: true }
-                : { ok: false, errorKey: prior.errorKey ?? 'inbound.cancelBlocked' }
-            const received = order.items.reduce((n, l) => n + l.receivedQty, 0)
-            if (received > 0) {
-              set({
-                inboundMessages: [
-                  inboundMessage('CANCEL', order.upstreamNo, version, 'REJECTED', inboundNo, 'inbound.cancelBlocked'),
-                  ...state.inboundMessages,
-                ],
-              })
-              return { ok: false, errorKey: 'inbound.cancelBlocked' }
-            }
-            const ts = nowIso()
-            const next = recomputeInboundOrder({
-              ...order,
-              status: 'CANCELLED',
-              updatedAt: ts,
-              remark: reason?.trim() || order.remark,
-            })
-            set({
-              inbounds: state.inbounds.map((o) => (o.inboundNo === inboundNo ? next : o)),
-              inboundMessages: [
-                inboundMessage('CANCEL', order.upstreamNo, version, 'ACCEPTED', inboundNo),
-                ...state.inboundMessages,
-              ],
-              auditLogs: appendAudit({
-                refType: 'INBOUND',
-                refNo: inboundNo,
-                action: 'INBOUND_MOCK_CANCEL',
-                operator: currentOperator(),
-                detail: reason,
-              }),
-            })
-            return { ok: true }
+          mockCancelInboundInstruction: (input) => {
+            const { patch, result } = cancelInboundInstruction(get(), input, currentOperator(), nowIso())
+            if (patch) set(patch)
+            return result
           },
 
           retryInboundResult: (inboundNo) => {
@@ -1324,16 +1132,118 @@ export const useDb = create<DbState>()(
             })
             return { ok: true }
           },
+
+          createWaveRule: (input) => {
+            const state = get()
+            const now = nowIso()
+            const operator = currentOperator()
+            const rule: WaveRule = {
+              ...input,
+              createdAt: now,
+              createdBy: operator,
+              updatedAt: now,
+              updatedBy: operator,
+            }
+            const failed = validateWaveRule(rule, state.waveRules)
+            if (failed) return { ok: false, ...failed }
+            set({ waveRules: [rule, ...state.waveRules] })
+            return { ok: true, code: rule.code }
+          },
+
+          updateWaveRule: (code, input) => {
+            const state = get()
+            const current = state.waveRules.find((rule) => rule.code === code)
+            if (!current) return { ok: false, errorKey: 'waveRule.errors.notFound' }
+            const rule: WaveRule = {
+              ...current,
+              ...input,
+              code: current.code,
+              warehouseCode: current.warehouseCode,
+              updatedAt: nowIso(),
+              updatedBy: currentOperator(),
+            }
+            const failed = validateWaveRule(rule, state.waveRules, code)
+            if (failed) return { ok: false, ...failed }
+            set({ waveRules: state.waveRules.map((candidate) => (candidate.code === code ? rule : candidate)) })
+            return { ok: true }
+          },
+
+          setWaveRuleStatus: (code, status) => {
+            const state = get()
+            const current = state.waveRules.find((rule) => rule.code === code)
+            if (!current) return { ok: false, errorKey: 'waveRule.errors.notFound' }
+            if (current.status === status) return { ok: true }
+            set({
+              waveRules: state.waveRules.map((candidate) =>
+                candidate.code === code
+                  ? { ...candidate, status, updatedAt: nowIso(), updatedBy: currentOperator() }
+                  : candidate,
+              ),
+            })
+            return { ok: true }
+          },
+
+          createAllocationRule: (input) => {
+            const state = get()
+            const now = nowIso()
+            const operator = currentOperator()
+            const rule: AllocationRule = {
+              ...input,
+              createdAt: now,
+              createdBy: operator,
+              updatedAt: now,
+              updatedBy: operator,
+            }
+            const failed = validateAllocationRule(rule, state.allocationRules)
+            if (failed) return { ok: false, ...failed }
+            set({ allocationRules: [rule, ...state.allocationRules] })
+            return { ok: true, code: rule.code }
+          },
+
+          updateAllocationRule: (code, input) => {
+            const state = get()
+            const current = state.allocationRules.find((rule) => rule.code === code)
+            if (!current) return { ok: false, errorKey: 'allocationRule.errors.notFound' }
+            const rule: AllocationRule = {
+              ...current,
+              ...input,
+              code: current.code,
+              warehouseCode: current.warehouseCode,
+              updatedAt: nowIso(),
+              updatedBy: currentOperator(),
+            }
+            const failed = validateAllocationRule(rule, state.allocationRules, code)
+            if (failed) return { ok: false, ...failed }
+            set({
+              allocationRules: state.allocationRules.map((candidate) => (candidate.code === code ? rule : candidate)),
+            })
+            return { ok: true }
+          },
+
+          setAllocationRuleStatus: (code, status) => {
+            const state = get()
+            const current = state.allocationRules.find((rule) => rule.code === code)
+            if (!current) return { ok: false, errorKey: 'allocationRule.errors.notFound' }
+            if (current.status === status) return { ok: true }
+            set({
+              allocationRules: state.allocationRules.map((candidate) =>
+                candidate.code === code
+                  ? { ...candidate, status, updatedAt: nowIso(), updatedBy: currentOperator() }
+                  : candidate,
+              ),
+            })
+            return { ok: true }
+          },
         },
         get,
         set,
       )
     },
     {
-      name: 'qs-wms-demo-db',
+      name: DB_NAME,
       // 修改 seed.ts 或数据结构后把版本号 +1，并按本次变更决定迁移旧数据或重建种子。
-      /** 36：按品质库存与仓库级SN台账；37：容器库存维度；38：库存明细生产日期按唯一原始证据回填；39：上架规则接管推荐库位；40：移除候选库位限制条件，改为系统硬约束；41：方式4改为最近一次上架库位，库区增加混放/电池策略；42：第7讲入库串讲演示数据。 */
-      version: 42,
+      /** 36：按品质库存与仓库级SN台账；37：容器库存维度；38：库存明细生产日期按唯一原始证据回填；39：上架规则接管推荐库位；40：移除候选库位限制条件，改为系统硬约束；41：方式4改为最近一次上架库位，库区增加混放/电池策略；42：第7讲入库串讲演示数据；43：第8讲出库串讲演示订单；45：波次规则改为可维护配置；46：出库分配规则（库存周转 + 库位分配）配置与试算；47：出库列表演示单（多货主、单品单件/单品多件、多库位）；48：演示单创建时间改到美西仓当地 11 月 6 日；49：改用演示时钟，旧数据是按真实日期写的，与新时钟对不上，备份后重建；50：作业库位并入库位资料，补效期样例的允许入库天数，保留已有单据；51：深圳自营仓纳入一期，补仓库资料、演示单据和单据上的业务字段，保留已有单据。 */
+      version: DB_VERSION,
       migrate: (_persisted: unknown, fromVersion: number) => {
         if (fromVersion < 36) {
           if (typeof localStorage !== 'undefined' && !localStorage.getItem('qs-wms-demo-db-before-inventory-v36')) {
@@ -1351,10 +1261,35 @@ export const useDb = create<DbState>()(
         // 40：规则行移除候选库位限制条件，需要按新种子重建
         // 41：方式4改最近一次上架库位，库区增加混放/电池策略
         // 42：补第7讲入库串讲演示数据，需要按新种子重建
-        if (fromVersion < 42) return createSeedData() as unknown as typeof _persisted
+        // 43：补第8讲出库串讲演示订单，需要按新种子重建
+        if (fromVersion < 44) return createSeedData() as unknown as typeof _persisted
+        // 45：新增波次规则配置，只补规则种子，不动已有单据
+        if (fromVersion < 45) persisted = { ...(persisted as object), waveRules: createWaveRules() }
+        // 46：新增出库分配规则配置，只补规则种子，不动已有单据
+        if (fromVersion < 46) persisted = { ...(persisted as object), allocationRules: createAllocationRules() }
+        // 47–48：出库列表演示单，以及创建时间改到美西仓当天，库存和单据一起重放
+        if (fromVersion < 48) return createSeedData() as unknown as typeof _persisted
+        // 49：旧数据里有按真实日期写的单据，也可能已把演示用临期商品转成不良品；留一份备份后重建
+        if (fromVersion < 49) {
+          try {
+            localStorage.setItem(
+              'qs-wms-demo-db-before-clock-v49',
+              JSON.stringify({ state: _persisted, version: fromVersion }),
+            )
+          } catch {
+            // 备份写不下时不阻断升级
+          }
+          return createSeedData() as unknown as typeof _persisted
+        }
+        // 50：作业库位并入库位资料，只补资料，不动单据和库存
+        if (fromVersion < 50) persisted = migrateLocationMasters(persisted)
+        // 51：补深圳仓和单据业务字段
+        if (fromVersion < 51) persisted = migrateDomesticWarehouse(persisted)
         return persisted as typeof _persisted
       },
-      partialize: (s) => ({
+      // satisfies：SeedData 加了字段却忘了存，这里会编译报错（启动时不再重造种子，漏存就会丢）
+      partialize: (s) =>
+        ({
         serialStocks: s.serialStocks,
         outboundOrders: s.outboundOrders,
         outboundWaves: s.outboundWaves,
@@ -1372,6 +1307,8 @@ export const useDb = create<DbState>()(
         zoneMasters: s.zoneMasters,
         locationMasters: s.locationMasters,
         putawayRules: s.putawayRules,
+        waveRules: s.waveRules,
+        allocationRules: s.allocationRules,
         carrierMasters: s.carrierMasters,
         channelMasters: s.channelMasters,
         customerMasters: s.customerMasters,
@@ -1398,10 +1335,13 @@ export const useDb = create<DbState>()(
         auditLogs: s.auditLogs,
         masterMessages: s.masterMessages,
         containers: s.containers,
-      }),
+      }) satisfies Record<keyof SeedData, unknown>,
     },
   ),
 )
+
+// 上面跳过了种子，但本地数据截断或缺字段、没读出来：换回种子，避免白屏
+if (!useDb.getState().outboundOrders || !useDb.getState().inventory) useDb.setState(createSeedData())
 
 /** 常用查找：用于表格渲染时把 ID 转成名称 */
 /** 商品主数据（含基础资料新模型）转成展示用 Sku；仓内规格字段缺失时按 0 兜底 */
