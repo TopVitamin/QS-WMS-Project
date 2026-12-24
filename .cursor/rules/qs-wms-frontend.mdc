@@ -1,5 +1,5 @@
 ---
-description: QS-WMS 海外仓原型前端规范（shadcn/ui + TanStack Table + i18n/多币别/多时区）
+description: QS-WMS 原型前端规范，覆盖四个海外仓和深圳自营仓（shadcn/ui + TanStack Table + i18n/多币别/多时区）
 globs: 09-产品原型/qs-wms-demo/src/**
 alwaysApply: false
 ---
@@ -10,7 +10,7 @@ alwaysApply: false
 
 ## 必须遵守
 
-- 界面文字全部 `t('key')`（含 aria-label），`zh-CN.ts` 与 `en-US.ts` 同时补 key。含翻译的表格文本在 `cell` 里算，不放进 accessor。
+- 界面文字全部 `t('key')`（含 aria-label），`zh-CN.ts` 与 `en-US.ts` 同时补 key；繁体由 `zh-hant.ts` 自动转换；PDA 用到的 key 还要补 `pda-es.ts`、`pda-de.ts`。含翻译的表格文本在 `cell` 里算，不放进 accessor。
 - 显示组件（`components/biz/display.tsx`）：数量 `<Num>`、金额 `<Money>`、时间 `<DateTime>`、重量 `<Weight>`、尺寸 `<Dimension>`、单号 `<DocNo>`、编码 `<BizCode>`、编码+名称 `<CodeName>`、进度 `<ProgressCell>`、空值 `<Empty />`（字符串场景 `EMPTY_TEXT`，全站 ASCII `-`，不用中文 `—`，不手写占位符）。
 - 状态用 `<StatusBadge>`，枚举属性用 `<TagLabel meta>`，颜色映射只写在 `src/config/status.ts`；同一状态文案在任何单据上同色。
 - 颜色只用语义 token（`primary`、`destructive`、`success` / `success-text`、`warning` / `warning-text`、`tone-cyan`、`tone-purple`、`muted-foreground`、`bg-canvas`）；浅底上的文字用 `-text` 档。不写 `bg-blue-500`、`text-amber-600`、`bg-white` 之类原始色。
@@ -19,7 +19,7 @@ alwaysApply: false
 - 列表：`FilterBar`（固定 6 列，常显 ≤ 5 项）+ `useListFilters`；下拉用 `OptionSelect` / `UsageStatusFilter` / `YesNoFilter`；表格 `DataTable` + `createDataColumns<T>()`，编码列 `pin: 'left'`，操作列 `pin: 'right'` + `<RowActions>`（最多露 2 个）。
 - 使用状态不进新增/编辑表单；启停只在列表操作列和详情页头。
 - 弹窗宽度写 `sm:max-w-*`；二次确认用 `useConfirm()`；子记录查看用 `<DetailSheet>`；点编号即打开，不另设「查看」。
-- 业务数据按 `useCurrentWarehouse().code` 过滤；改数据只能通过 `mock/db.ts` 里的 action（返回 `{ok}|{ok:false,errorKey}`）；改了种子数据要把 persist `version` +1。
+- 业务数据按 `useCurrentWarehouse().code` 过滤；改数据只能通过 `mock/db.ts` 里的 action（返回 `{ok}|{ok:false,errorKey}`）；改了种子数据要把 `DB_VERSION` +1，并写明旧数据迁移还是重建。
 - `components/ui/` 是 shadcn 源码，尽量不改；业务组件放 `components/biz/`，PDA 组件放 `components/pda/`。
 
 ## 照着样板写
@@ -37,8 +37,8 @@ alwaysApply: false
 
 ## 完成前自检
 
-```bash
-npx tsc -p tsconfig.app.json --noEmit && npm run lint && npm run build
-```
+按改动范围选，细则见原型 `README.md` 的「验证节奏」：
 
-`npm run lint` 包含设计规范检查（`lint:design`）。然后在浏览器里切换英文、切换到 `DE-FRA-01`（欧元、公制、柏林时区）各看一遍。
+- 改类型、派生或 Mock 逻辑：`npx tsc -b`，再跑受影响的测试文件。
+- 改界面或布局：`npx tsc -b` 和 `npm run lint:design`，改完后在浏览器确认一次；涉及金额、单位、时间或长文案时，切英文和 `DE-FRA-01` 各看一遍。改文案、单列、小间距不用开浏览器。
+- 提交或交付前：`npm run check`。

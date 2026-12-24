@@ -1,0 +1,12 @@
+{
+  "source": "OMS_MOCK",
+  "messageId": "MSG-DEMO-RT-CANCEL-002",
+  "messageType": "CANCEL_RETURN",
+  "businessType": "RETURN",
+  "upstreamNo": "OB-20261015-0007",
+  "expectedVersion": 1,
+  "payload": {
+    "returnNo": "RT-20261023-0002",
+    "reason": "派送失败退回件全部拒收，零实收，上游取消退货"
+  }
+}

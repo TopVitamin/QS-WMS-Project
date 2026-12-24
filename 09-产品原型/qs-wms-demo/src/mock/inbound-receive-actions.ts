@@ -14,7 +14,7 @@ import {
 } from '@/lib/putaway-rule-engine'
 import {
   canReceiveAnotherBatch,
-  findContainer,
+  containerCapacityWarning,
   receiptContainerIssue,
   settleReceivedContainers,
 } from './container-actions'
@@ -28,7 +28,9 @@ import type {
   ReceiptRecordLine,
 } from '@/types/inbound'
 import type { InboundOrder, InventoryLog, InventoryRecord } from '@/types/wms'
+import type { ActionWarning } from './container-actions'
 import type { SeedData } from './seed'
+import { usedWmsBatchNos } from './wms-batch-no'
 
 type ActionResult = { ok: true } | { ok: false; errorKey: string; params?: Record<string, string | number> }
 
@@ -40,54 +42,6 @@ const sum = (lines: ReceiptRecordLine[], pick: (l: ReceiptRecordLine) => number)
   lines.reduce((total, l) => total + pick(l), 0)
 
 const normalizeNo = (value?: string) => value?.trim().toUpperCase() ?? ''
-
-const round = (value: number, digits = 3) => Number(value.toFixed(digits))
-
-/** 容器维护了容量时，收货按件数/毛重/体积硬校验；未维护的维度不限制 */
-function containerCapacityIssue(
-  state: SeedData,
-  customerId: string,
-  warehouseCode: string,
-  containerNo: string,
-  lines: ContainerReceiptLineInput[],
-): { errorKey: string; params: Record<string, string | number> } | undefined {
-  const container = findContainer(state.containers ?? [], warehouseCode, containerNo)
-  if (!container) return undefined
-  if (container.maxPieces == null && container.maxWeightKg == null && container.maxVolumeM3 == null) return undefined
-
-  let pieces = 0
-  let weightKg = 0
-  let volumeM3 = 0
-  const addSkuQty = (skuCode: string, qty: number) => {
-    const master = state.skuMasters.find(
-      (candidate) => candidate.customerId === customerId && candidate.code === skuCode,
-    )
-    pieces += qty
-    weightKg += qty * (master?.grossWeightKg ?? 0)
-    volumeM3 += qty * (((master?.lengthCm ?? 0) * (master?.widthCm ?? 0) * (master?.heightCm ?? 0)) / 1_000_000)
-  }
-  /** 同一容器继续收新批次时，已有暂存数量也占容量 */
-  state.inventory
-    .filter((row) => row.containerId === containerIdOf(warehouseCode, containerNo) && row.onHandQty > 0)
-    .forEach((row) => addSkuQty(row.skuCode, row.onHandQty))
-  for (const line of lines) {
-    /** 拒收的货不进容器，不占容量 */
-    addSkuQty(line.skuCode, line.goodQty + line.defectQty)
-  }
-
-  const exceeded: string[] = []
-  if (container.maxPieces != null && pieces > container.maxPieces)
-    exceeded.push(`${pieces} > ${container.maxPieces} pcs`)
-  if (container.maxWeightKg != null && weightKg > container.maxWeightKg)
-    exceeded.push(`${round(weightKg)} > ${container.maxWeightKg} kg`)
-  if (container.maxVolumeM3 != null && volumeM3 > container.maxVolumeM3)
-    exceeded.push(`${round(volumeM3)} > ${container.maxVolumeM3} m³`)
-  if (exceeded.length === 0) return undefined
-  return {
-    errorKey: 'inbound.receive.containerOverCapacity',
-    params: { no: containerNo, detail: exceeded.join(', ') },
-  }
-}
 
 function applyRuleRecommendations(
   order: PutawayOrder,
@@ -228,7 +182,7 @@ export function applyReceipt(
   input: { inboundNo: string; containers: ReceiptContainerInput[]; operator: string },
   /** 业务发生时间；页面不传，演示种子按固定时间回放时传入 */
   ts = nowIso(),
-): ActionResult & { patch?: Partial<SeedData> } {
+): ActionResult & { patch?: Partial<SeedData>; warnings?: ActionWarning[] } {
   const { inboundNo, operator } = input
 
   const order = state.inbounds.find((o) => o.inboundNo === inboundNo)
@@ -246,6 +200,8 @@ export function applyReceipt(
   if (containers.length === 0) return { ok: false, errorKey: 'inbound.receive.emptySubmit' }
 
   const seen = new Set<string>()
+  /** 容器超容只提示，不阻断提交 */
+  const warnings: ActionWarning[] = []
   for (const c of containers) {
     if (!c.bulkPiece && !c.containerNo) return { ok: false, errorKey: 'inbound.receive.containerRequired' }
     const key = c.containerNo?.toUpperCase() ?? '__BULK__'
@@ -267,8 +223,8 @@ export function applyReceipt(
         },
       )
       if (issue) return { ok: false, errorKey: issue }
-      const capacity = containerCapacityIssue(state, order.customerId, order.warehouseCode, c.containerNo, c.lines)
-      if (capacity) return { ok: false, ...capacity }
+      const overCapacity = containerCapacityWarning(state, order.customerId, order.warehouseCode, c.containerNo, c.lines)
+      if (overCapacity) warnings.push(overCapacity)
     }
   }
 
@@ -400,15 +356,13 @@ export function applyReceipt(
     ts,
   )
   /** WMS批次号按收货明细行生成，用于内部追溯；产品批号仍是现场采集的外部值 */
-  const usedWmsBatchNos = (state.receiptRecords ?? [])
-    .flatMap((r) => r.lines.map((line) => line.wmsBatchNo))
-    .filter((no): no is string => Boolean(no))
+  const usedBatchNos = usedWmsBatchNos(state)
   const receiptLines: ReceiptRecordLine[] = containers
     .flatMap((c) => c.lines.map((line) => ({ line, containerNo: c.containerNo })))
     .map(({ line, containerNo }, i) => {
       const rejectedQty = line.rejectedQty ?? 0
-      const wmsBatchNo = nextDocNo('WB', usedWmsBatchNos, ts)
-      usedWmsBatchNos.push(wmsBatchNo)
+      const wmsBatchNo = nextDocNo('WB', usedBatchNos, ts)
+      usedBatchNos.push(wmsBatchNo)
       return {
         lineNo: i + 1,
         skuCode: line.skuCode,
@@ -630,6 +584,7 @@ export function applyReceipt(
 
   return {
     ok: true,
+    warnings,
     patch: {
       inbounds: state.inbounds.map((o) => (o.inboundNo === inboundNo ? updatedOrder : o)),
       receiptRecords: [receipt, ...(state.receiptRecords ?? [])],

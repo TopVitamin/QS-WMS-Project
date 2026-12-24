@@ -673,7 +673,7 @@ describe('入库主链数据走查', () => {
     expect(repeated).toMatchObject({ ok: false, errorKey: 'inbound.receive.containerBatchReceived' })
   })
 
-  it('容器维护了容量时，收货按件数/毛重/体积硬阻断', () => {
+  it('容器维护了容量时，收货超容只提示，照常入库', () => {
     let s = createSeedData()
     inboundFixture(s, 'CABLE-01', 5)
     const at = '2026-11-01T00:00:00.000Z'
@@ -704,9 +704,12 @@ describe('入库主链数据走查', () => {
       operator: 'tester',
       containers: [{ containerNo: 'BOX-SMALL-01', lines: [{ skuCode: 'CABLE-01', goodQty: 3, defectQty: 0 }] }],
     })
-    expect(result).toMatchObject({ ok: false, errorKey: 'inbound.receive.containerOverCapacity' })
-    expect(s.inventory.length).toBe(inventoryBefore)
-    expect(s.inventoryLogs.length).toBe(logsBefore)
+    expect(result).toMatchObject({
+      ok: true,
+      warnings: [{ key: 'inbound.receive.containerOverCapacity', params: { no: 'BOX-SMALL-01', detail: '3 > 2 pcs' } }],
+    })
+    expect(result.patch!.inventory!.length).toBe(inventoryBefore + 1)
+    expect(result.patch!.inventoryLogs!.length).toBe(logsBefore + 1)
   })
 
   it('扫描容器后放弃，未提交的空容器恢复为空闲', () => {

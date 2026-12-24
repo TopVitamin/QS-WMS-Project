@@ -20,6 +20,7 @@ import { balanceLog, pairLogs } from '@/lib/inventory-ledger'
 import type { InventoryCommand, InventoryCount, StockMoveLine, StocktakeDiscovery } from '@/types/inventory'
 import type { AuditRefType, InventoryLog, InventoryRecord, QualityType } from '@/types/wms'
 import type { SeedData } from './seed'
+import { usedWmsBatchNos } from './wms-batch-no'
 
 type Patch = Pick<
   SeedData,
@@ -556,8 +557,16 @@ export function applyInventoryAction(
         if (p.status !== 'COUNTING') reject('stocktakeClosed')
         const uncounted = p.lines.filter((l) => l.countedQty === undefined).length
         if (uncounted) reject('stocktakeUncounted', { count: uncounted })
+        const usedBatchNos = usedWmsBatchNos(s)
         p.lines.forEach((l) => {
           const counted = l.countedQty!
+          if (!l.inventoryId) {
+            // 新增实盘行后来改成 0：没有货入账，不建库存行也不给号
+            if (!counted) return
+            // 盘盈新增的货没经过收货，确认差异时逐行生成 WMS批次号；取消盘点不占号
+            l.wmsBatchNo = nextDocNo('WB', usedBatchNos, at)
+            usedBatchNos.push(l.wmsBatchNo)
+          }
           const sn = Boolean(master(l.customerId, l.skuCode)?.snEnabled)
           const r = l.inventoryId
             ? row(l.inventoryId)

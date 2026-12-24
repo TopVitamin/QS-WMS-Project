@@ -9,7 +9,12 @@ import {
   recommendLocationsForPutawayPlanLines,
   type PutawayRuleEngineContext,
 } from '@/lib/putaway-rule-engine'
-import { receiptContainerIssue, settleReceivedContainers } from './container-actions'
+import {
+  containerCapacityWarning,
+  receiptContainerIssue,
+  settleReceivedContainers,
+  type ActionWarning,
+} from './container-actions'
 import { balanceLog } from '@/lib/inventory-ledger'
 import { recomputeReturnOrder, returnLineUnreceived, sumReturnLines } from '@/lib/return-derive'
 import type { PutawayOrder, PutawayPlanLine } from '@/types/inbound'
@@ -24,6 +29,7 @@ import {
   type ReturnReceiptRecord,
 } from '@/types/return'
 import type { SeedData } from './seed'
+import { usedWmsBatchNos } from './wms-batch-no'
 
 type ActionResult = { ok: true } | { ok: false; errorKey: string; params?: Record<string, string | number> }
 
@@ -143,6 +149,7 @@ function appendReturnPutawayPlan(
     skuCode: string
     qty: number
     receiptLineNo: number
+    wmsBatchNo?: string
     batchNo?: string
     productionDate?: string
     expiryDate?: string
@@ -164,6 +171,7 @@ function appendReturnPutawayPlan(
     skuCode: input.skuCode,
     planQty: input.qty,
     receiptLineNo: input.receiptLineNo,
+    wmsBatchNo: input.wmsBatchNo,
     batchNo: input.batchNo,
     productionDate: input.productionDate,
     expiryDate: input.expiryDate,
@@ -223,7 +231,7 @@ export function applyReturnReceipt(
   },
   /** 业务发生时间；页面不传，演示种子按固定时间回放时传入 */
   at = nowIso(),
-): ActionResult & { patch?: Partial<SeedData> } {
+): ActionResult & { patch?: Partial<SeedData>; warnings?: ActionWarning[] } {
   const order = state.returnOrders.find((o) => o.returnNo === input.returnNo)
   if (!order) return { ok: false, errorKey: 'return.error.notFound' }
   if (order.status === 'CANCELLED') return { ok: false, errorKey: 'return.error.cancelled' }
@@ -250,6 +258,8 @@ export function applyReturnReceipt(
   }
 
   const seenContainers = new Set<string>()
+  /** 容器超容只提示，不阻断提交 */
+  const warnings: ActionWarning[] = []
   for (const c of containers) {
     if (!c.bulkPiece && !c.containerNo) return { ok: false, errorKey: 'return.error.containerRequired' }
     const key = c.containerNo?.toUpperCase() ?? '__BULK__'
@@ -261,6 +271,14 @@ export function applyReturnReceipt(
     if (c.containerNo) {
       const issue = receiptContainerIssue(state.containers ?? [], order.warehouseCode, order.customerId, c.containerNo)
       if (issue) return { ok: false, errorKey: issue }
+      const overCapacity = containerCapacityWarning(
+        state,
+        order.customerId,
+        order.warehouseCode,
+        c.containerNo,
+        c.lines,
+      )
+      if (overCapacity) warnings.push(overCapacity)
     }
   }
 
@@ -404,7 +422,11 @@ export function applyReturnReceipt(
     at,
   )
   const flatLines = containers.flatMap((c) => c.lines.map((line) => ({ line, containerNo: c.containerNo })))
+  /** WMS批次号按收货明细行生成，所有商品都给号 */
+  const usedBatchNos = usedWmsBatchNos(state)
   const receiptLines: ReturnReceiptLine[] = flatLines.map(({ line, containerNo }, i) => {
+    const wmsBatchNo = nextDocNo('WB', usedBatchNos, at)
+    usedBatchNos.push(wmsBatchNo)
     const master = state.skuMasters.find((m) => m.customerId === order.customerId && m.code === line.skuCode)
     const goodSerialNos = master?.snEnabled ? normalizeSerials(line.goodSerialNos) : undefined
     const defectSerialNos = master?.snEnabled ? normalizeSerials(line.defectSerialNos) : undefined
@@ -421,6 +443,7 @@ export function applyReturnReceipt(
       defectQty: line.defectQty,
       rejectReason: (line.rejectedQty ?? 0) > 0 ? line.rejectReason : undefined,
       rejectNote: (line.rejectedQty ?? 0) > 0 ? line.rejectNote?.trim() : undefined,
+      wmsBatchNo,
       batchNo: line.batchNo?.trim() || undefined,
       productionDate: line.productionDate,
       expiryDate: line.expiryDate,
@@ -486,6 +509,7 @@ export function applyReturnReceipt(
         r.skuCode === line.skuCode &&
         (r.containerId ?? '') === (line.containerId ?? '') &&
         r.qualityType === qualityType &&
+        (r.wmsBatchNo ?? '') === (line.wmsBatchNo ?? '') &&
         (r.batchNo ?? '') === (line.batchNo ?? '') &&
         (r.productionDate ?? '') === (line.productionDate ?? '') &&
         (r.expiryDate ?? '') === (line.expiryDate ?? ''),
@@ -508,6 +532,7 @@ export function applyReturnReceipt(
         containerId: line.containerId,
         skuCode: line.skuCode,
         qualityType,
+        wmsBatchNo: line.wmsBatchNo,
         batchNo: line.batchNo,
         productionDate: line.productionDate,
         expiryDate: line.expiryDate,
@@ -555,6 +580,7 @@ export function applyReturnReceipt(
       skuCode: line.skuCode,
       qty,
       receiptLineNo: line.lineNo,
+      wmsBatchNo: line.wmsBatchNo,
       batchNo: line.batchNo,
       productionDate: line.productionDate,
       expiryDate: line.expiryDate,
@@ -595,6 +621,7 @@ export function applyReturnReceipt(
 
   return {
     ok: true,
+    warnings,
     patch: {
       returnOrders: state.returnOrders.map((o) => (o.returnNo === order.returnNo ? updatedOrder : o)),
       returnReceipts: [receipt, ...state.returnReceipts],

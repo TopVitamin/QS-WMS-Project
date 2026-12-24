@@ -46,6 +46,7 @@ import { createWarehouseMasters } from './warehouse-masters'
 import { createZoneMasters } from './zone-masters'
 import { createContainerSeed } from './container-seed'
 import { playDomesticFlows } from './domestic-seed'
+import { fillMissingWmsBatchNos } from './wms-batch-no'
 import { enrichSeedDocuments } from './document-enrichment'
 import { createPutawayRules, applySeedPutawayRuleRecommendations } from './seeds/putaway-rules'
 import { createWaveRules } from './seeds/wave-rules'
@@ -245,7 +246,7 @@ export interface SeedData extends OutboundData, ReturnData {
  * 最后给缺业务资料的单据补上平台、箱托数、客户等展示字段。后两步都不改已有单号和数量。
  */
 export function createSeedData(): SeedData {
-  return enrichSeedDocuments(playDomesticFlows(createOverseasSeed()))
+  return enrichSeedDocuments(fillMissingWmsBatchNos(playDomesticFlows(createOverseasSeed())))
 }
 
 function createOverseasSeed(): SeedData {

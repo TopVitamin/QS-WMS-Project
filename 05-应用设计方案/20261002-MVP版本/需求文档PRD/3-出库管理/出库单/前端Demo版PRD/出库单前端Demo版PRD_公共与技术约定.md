@@ -157,7 +157,7 @@
 | `outbound.ui.shipSubmit` | 确认出库（实发 {{count}} 件） |
 | `outbound.ui.toast*` | 各动作成功提示 |
 
-新增文案中英文同时补齐。
+新增文案：管理端简、繁、英同时补齐，PDA 另补西、德。
 
 ---
 
@@ -185,5 +185,5 @@
 3. 页头按钮是否只来自 `orderActions`，条件不满足不渲染？
 4. 所有失败是否 toast 出具体原因，成功是否带对象与数量？
 5. 交接时间是否按展示时区录入、UTC 存储？
-6. 中英文 key 是否成对？切英文、切德国仓各看一遍。
+6. 各语言 key 是否齐全？切英文、切德国仓各看一遍。
 7. `npx tsc -p tsconfig.app.json --noEmit && npm run lint && npx vitest run && npm run build` 通过。

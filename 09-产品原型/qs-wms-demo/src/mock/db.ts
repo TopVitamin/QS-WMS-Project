@@ -62,7 +62,8 @@ import { currentOperator } from './current-operator'
 import { createMasterActions } from './master-actions'
 import { migrateContainerReferences } from './container-migration'
 import { migrateInventoryProductionDates } from './production-date-migration'
-import { migrateDomesticWarehouse } from './domestic-warehouse-migration'
+import { migrateDomesticOpeningStock, migrateDomesticWarehouse } from './domestic-warehouse-migration'
+import { migrateMissingWmsBatchNos } from './wms-batch-no'
 import { migrateLocationMasters } from './location-master-migration'
 import {
   bindContainerAction,
@@ -70,12 +71,15 @@ import {
   releaseEmptyContainerAction,
   setContainerStatusAction,
   updateContainerAction,
+  type ActionWarning,
   type CreateContainerInput,
 } from './container-actions'
 
 // SeedData includes receiptRecords / putawayOrders / inboundExceptions
 
 type ActionResult = { ok: true } | { ok: false; errorKey: string; params?: Record<string, string | number> }
+/** 收货类动作：成功时可能带提醒（如容器超容），不影响已生效的结果 */
+type ReceiptActionResult = ActionResult & { warnings?: ActionWarning[] }
 
 interface DbActions {
   outboundAction: (
@@ -106,7 +110,7 @@ interface DbActions {
     containers: ReturnReceiptContainerInput[]
     operator: string
     terminal?: 'WEB' | 'PDA'
-  }) => ActionResult
+  }) => ReceiptActionResult
   /** 管理端确认退货收货完结；未收数量由此定型为最终短少。 */
   closeReturnReceipt: (input: { returnNo: string; operator: string }) => ActionResult
   /** 派送失败退回：扫原 B2C 出库单生成退货单 */
@@ -176,7 +180,7 @@ interface DbActions {
     containers: ReceiptContainerInput[]
     operator: string
     terminal?: 'WEB' | 'PDA'
-  }) => ActionResult
+  }) => ReceiptActionResult
   /** 管理端收货作业台：单容器封装 */
   submitContainerReceipt: (input: {
     inboundNo: string
@@ -369,7 +373,7 @@ function ensureInboundResults(state: SeedData): Pick<SeedData, 'inboundResults'>
 }
 
 /** 修改 seed 或数据结构后 +1，并按本次变更决定迁移旧数据或重建种子 */
-const DB_VERSION = 51
+const DB_VERSION = 53
 
 const DB_NAME = 'qs-wms-demo-db'
 
@@ -585,7 +589,7 @@ export const useDb = create<DbState>()(
               }),
             })
             finalizeReturnResults()
-            return { ok: true }
+            return result.warnings?.length ? { ok: true, warnings: result.warnings } : { ok: true }
           },
 
           closeReturnReceipt: ({ returnNo, operator }) => {
@@ -927,7 +931,7 @@ export const useDb = create<DbState>()(
               }),
             })
             finalizeInboundResults()
-            return { ok: true }
+            return result.warnings?.length ? { ok: true, warnings: result.warnings } : { ok: true }
           },
 
           submitContainerReceipt: ({ inboundNo, containerNo, bulkPiece, lines, operator }) => {
@@ -1242,7 +1246,7 @@ export const useDb = create<DbState>()(
     {
       name: DB_NAME,
       // 修改 seed.ts 或数据结构后把版本号 +1，并按本次变更决定迁移旧数据或重建种子。
-      /** 36：按品质库存与仓库级SN台账；37：容器库存维度；38：库存明细生产日期按唯一原始证据回填；39：上架规则接管推荐库位；40：移除候选库位限制条件，改为系统硬约束；41：方式4改为最近一次上架库位，库区增加混放/电池策略；42：第7讲入库串讲演示数据；43：第8讲出库串讲演示订单；45：波次规则改为可维护配置；46：出库分配规则（库存周转 + 库位分配）配置与试算；47：出库列表演示单（多货主、单品单件/单品多件、多库位）；48：演示单创建时间改到美西仓当地 11 月 6 日；49：改用演示时钟，旧数据是按真实日期写的，与新时钟对不上，备份后重建；50：作业库位并入库位资料，补效期样例的允许入库天数，保留已有单据；51：深圳自营仓纳入一期，补仓库资料、演示单据和单据上的业务字段，保留已有单据。 */
+      /** 36：按品质库存与仓库级SN台账；37：容器库存维度；38：库存明细生产日期按唯一原始证据回填；39：上架规则接管推荐库位；40：移除候选库位限制条件，改为系统硬约束；41：方式4改为最近一次上架库位，库区增加混放/电池策略；42：第7讲入库串讲演示数据；43：第8讲出库串讲演示订单；45：波次规则改为可维护配置；46：出库分配规则（库存周转 + 库位分配）配置与试算；47：出库列表演示单（多货主、单品单件/单品多件、多库位）；48：演示单创建时间改到美西仓当地 11 月 6 日；49：改用演示时钟，旧数据是按真实日期写的，与新时钟对不上，备份后重建；50：作业库位并入库位资料，补效期样例的允许入库天数，保留已有单据；51：深圳自营仓纳入一期，补仓库资料、演示单据和单据上的业务字段，保留已有单据；52：深圳仓补上线前已在库的演示库存，没有 WMS批次号的旧库存补号，保留已有单据；53：盘盈新增的库存生成 WMS批次号，旧的盘盈库存补号。 */
       version: DB_VERSION,
       migrate: (_persisted: unknown, fromVersion: number) => {
         if (fromVersion < 36) {
@@ -1285,6 +1289,10 @@ export const useDb = create<DbState>()(
         if (fromVersion < 50) persisted = migrateLocationMasters(persisted)
         // 51：补深圳仓和单据业务字段
         if (fromVersion < 51) persisted = migrateDomesticWarehouse(persisted)
+        // 52：补深圳仓上线前已在库的货，并给旧库存补 WMS批次号；已有单据和数量不动
+        if (fromVersion < 52) persisted = migrateDomesticOpeningStock(persisted)
+        // 53：盘盈新增的库存也要有 WMS批次号，52 里已确认的盘盈补号；数量不动
+        if (fromVersion < 53) persisted = migrateMissingWmsBatchNos(persisted)
         return persisted as typeof _persisted
       },
       // satisfies：SeedData 加了字段却忘了存，这里会编译报错（启动时不再重造种子，漏存就会丢）

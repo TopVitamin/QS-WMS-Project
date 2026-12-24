@@ -49,6 +49,8 @@ export const pdaEs: Record<string, string> = {
   'inbound.productionDate': 'Fecha de producción',
   'inbound.receive.batchRequired': 'Este producto lleva lote; escriba el n.º de lote',
   'inbound.receive.batchRowDuplicate': 'Este lote tiene dos líneas en el mismo contenedor. Júntelas en una.',
+  'inbound.receive.containerOverCapacity':
+    'El contenedor {{no}} supera su capacidad ({{detail}}). La recepción se guardó; revise la carga',
   'inbound.receive.dateOrderInvalid': 'La producción no puede ser posterior a la caducidad',
   'inbound.receive.defectSerialNos': 'Series defectuosas ({{count}})',
   'inbound.receive.expiryBelowInboundDays': '{{sku}}: quedan {{left}} días de vida útil y se exigen {{min}}. Solo se puede rechazar',

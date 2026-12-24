@@ -1097,7 +1097,7 @@ const zhCN = {
       containerAlreadyUsedNo: '该作业容器在本单已确认收货，请更换作业容器',
       containerBatchReceived:
         '容器 {{no}} 的 {{sku}} 批次 {{batch}} 已在本单收过货；同一批次不能重复提交，不同批次可继续收货',
-      containerOverCapacity: '容器 {{no}} 超出容量：{{detail}}',
+      containerOverCapacity: '容器 {{no}} 已超出容量（{{detail}}），收货已保存，请留意装载安全',
       expiryBelowInboundDays: '{{sku}} 剩余保质期 {{left}} 天，低于允许入库的 {{min}} 天，只能记拒收',
       containerDuplicated: '同一次提交里容器重复，或无容器收货超过一组',
       emptySubmit: '没有可提交的容器或明细',

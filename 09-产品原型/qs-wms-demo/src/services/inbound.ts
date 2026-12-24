@@ -16,16 +16,25 @@ export function listInbounds(db: Pick<DbState, 'inbounds' | 'putawayOrders'> = u
   return (db.inbounds ?? []).map((o) => hydrateInbound(o, { putawayOrders }))
 }
 
-export function listInboundsByWarehouse(warehouseCode: string, db: Pick<DbState, 'inbounds' | 'putawayOrders'> = useDb.getState()): InboundOrder[] {
+export function listInboundsByWarehouse(
+  warehouseCode: string,
+  db: Pick<DbState, 'inbounds' | 'putawayOrders'> = useDb.getState(),
+): InboundOrder[] {
   return listInbounds(db).filter((o) => o.warehouseCode === warehouseCode)
 }
 
-export function getInbound(inboundNo: string, db: Pick<DbState, 'inbounds' | 'putawayOrders'> = useDb.getState()): InboundOrder | undefined {
+export function getInbound(
+  inboundNo: string,
+  db: Pick<DbState, 'inbounds' | 'putawayOrders'> = useDb.getState(),
+): InboundOrder | undefined {
   const raw = db.inbounds.find((o) => o.inboundNo === inboundNo)
   return raw ? hydrateInbound(raw, db) : undefined
 }
 
-export function listReceivableInbounds(warehouseCode: string, db: Pick<DbState, 'inbounds' | 'putawayOrders'> = useDb.getState()): InboundOrder[] {
+export function listReceivableInbounds(
+  warehouseCode: string,
+  db: Pick<DbState, 'inbounds' | 'putawayOrders'> = useDb.getState(),
+): InboundOrder[] {
   return listInboundsByWarehouse(warehouseCode, db).filter(
     (o) =>
       o.receiptCloseFlag !== 'CONFIRMED' &&
@@ -43,7 +52,7 @@ export function mockPushInboundInstruction(input: Parameters<DbState['mockPushIn
 }
 
 /** 收货提交（两端共用）：一次提交含 1～N 个容器，生成一条收货记录 */
-export function submitReceipt(input: Parameters<DbState['submitReceipt']>[0]): ActionResult {
+export function submitReceipt(input: Parameters<DbState['submitReceipt']>[0]): ReturnType<DbState['submitReceipt']> {
   return useDb.getState().submitReceipt(input)
 }
 

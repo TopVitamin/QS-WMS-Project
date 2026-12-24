@@ -3,9 +3,10 @@ import { createPutawayRules } from './seeds/putaway-rules'
 import { createCarrierMasters } from './carrier-masters'
 import { createChannelMasters } from './channel-masters'
 import { enrichSeedDocuments } from './document-enrichment'
-import { playDomesticFlows } from './domestic-seed'
+import { addOpeningStock, playDomesticFlows } from './domestic-seed'
 import { createLocationMasters, projectLocation } from './location-masters'
 import type { SeedData } from './seed'
+import { fillMissingWmsBatchNos } from './wms-batch-no'
 import { createWarehouseMasters } from './warehouse-masters'
 import { createZoneMasters } from './zone-masters'
 import { warehouses } from '@/config/warehouses'
@@ -73,4 +74,25 @@ export function migrateDomesticWarehouse(persisted: unknown): unknown {
     }
   }
   return enrichSeedDocuments(withDocuments)
+}
+
+/**
+ * v51→v52：补深圳仓上线前已在库的演示库存，并给没有 WMS批次号的旧库存补号。
+ * 目标库位已被其他货主占用时不补这批库存，避免一库位两货主。
+ */
+export function migrateDomesticOpeningStock(persisted: unknown): unknown {
+  if (!persisted || typeof persisted !== 'object') return persisted
+  const state = persisted as SeedData
+  const next = addOpeningStock(state)
+  const added = next.inventory.slice(state.inventory.length)
+  const conflict = added.some((row) =>
+    state.inventory.some(
+      (r) =>
+        r.warehouseCode === row.warehouseCode &&
+        r.locationCode === row.locationCode &&
+        r.customerId !== row.customerId &&
+        r.onHandQty > 0,
+    ),
+  )
+  return fillMissingWmsBatchNos(conflict ? state : next)
 }

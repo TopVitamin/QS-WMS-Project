@@ -473,6 +473,7 @@ export function InboundOrderReceivePage() {
     clearSession(inboundNo)
     setActiveRow(undefined)
     toast.success(t('inbound.receive.prompt.submittedTitle', { count: containers.length, qty }))
+    res.warnings?.forEach((w) => toast.warning(t(w.key, w.params)))
     setFeedback(undefined)
     setFlash((f) => ({ ok: true, key: (f?.key ?? 0) + 1 }))
     setScanValue('')

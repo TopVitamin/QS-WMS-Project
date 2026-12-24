@@ -49,6 +49,8 @@ export const pdaDe: Record<string, string> = {
   'inbound.productionDate': 'Herstelldatum',
   'inbound.receive.batchRequired': 'Artikel ist chargenpflichtig, bitte Chargennummer eingeben',
   'inbound.receive.batchRowDuplicate': 'Diese Charge steht zweimal im selben Behälter. Bitte zusammenfassen.',
+  'inbound.receive.containerOverCapacity':
+    'Behälter {{no}} ist überladen ({{detail}}). Der Eingang wurde gebucht; bitte Ladung prüfen',
   'inbound.receive.dateOrderInvalid': 'Herstelldatum darf nicht nach dem Ablaufdatum liegen',
   'inbound.receive.defectSerialNos': 'SN mangelhaft ({{count}})',
   'inbound.receive.expiryBelowInboundDays': '{{sku}}: noch {{left}} Tage haltbar, nötig sind {{min}}. Nur Ablehnung möglich',

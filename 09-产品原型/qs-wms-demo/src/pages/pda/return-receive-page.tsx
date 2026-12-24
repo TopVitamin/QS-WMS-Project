@@ -386,6 +386,7 @@ export function PdaReturnReceivePage() {
     }
     clearSession(sessionKey)
     toast.success(t('return.receive.success', { no: order.returnNo }))
+    result.warnings?.forEach((w) => toast.info(t(w.key, w.params)))
     setParams({})
   }
 

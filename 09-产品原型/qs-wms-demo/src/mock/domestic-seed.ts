@@ -11,6 +11,7 @@ import { applyOutboundAction, orderAssignments, outboundAuditRef } from './outbo
 import { applyConfirmPutawayEntry } from './putaway-actions'
 import { applyReturnReceipt } from './return-actions'
 import type { SeedData } from './seed'
+import { usedWmsBatchNos } from './wms-batch-no'
 
 const SZ = 'CN-SZ-01'
 const OWNER = 'SELF-001'
@@ -32,6 +33,30 @@ const SKUS: [code: string, name: string, nameEn: string, spec: string, kg: numbe
     ['QS-HUB7', '七合一扩展坞', '7-in-1 USB-C hub', '深空灰', 0.14, 13, 7, 3],
   ]
 
+/**
+ * 上线前已在库的货：深圳仓立项前就在运行，这部分没有本系统的入库单，按盘点数直接写成期初库存。
+ * 单独用两个商品，不参与后面的出入库故事，原有单据的数量不受影响。
+ */
+const OPENING_SKUS: typeof SKUS = [
+  ['QS-EAR01', '真无线蓝牙耳机', 'True wireless earbuds', '白色', 0.09, 9, 9, 4],
+  ['QS-CAR30', '30W 车载充电器', '30W car charger', '黑色／双口', 0.05, 8, 4, 4],
+]
+const OPENING_STOCK: [skuCode: string, locationCode: string, qualityType: 'GOOD' | 'DEFECTIVE', qty: number][] = [
+  ['QS-EAR01', 'B-02-01', 'GOOD', 640],
+  ['QS-EAR01', 'A-04-01', 'GOOD', 80],
+  ['QS-CAR30', 'B-02-02', 'GOOD', 900],
+  ['QS-CAR30', 'DEFECT-01', 'DEFECTIVE', 12],
+]
+const DECLARED: Record<string, number> = {
+  'QS-CHG65': 59,
+  'QS-PB10K': 89,
+  'QS-CBL2M': 12,
+  'QS-STD01': 28,
+  'QS-HUB7': 76,
+  'QS-EAR01': 99,
+  'QS-CAR30': 25,
+}
+
 const SUPPLIERS = {
   XL: { supplierCode: 'S-1008', supplierName: '东莞讯联电子' },
   HL: { supplierCode: 'S-1023', supplierName: '惠州恒力电源' },
@@ -52,9 +77,10 @@ const supply = (
  * - 入库：采购到货（一次到齐、分批到货、收完待上架、超过一天没上架、明天到、今天该到没到）和调拨入库；
  * - 出库：代理商批发（自提、送货、分批）、往美西仓的头程备货、FBA 直发、独立站直发、退供应商；
  * - 退货：代理商退货，已收进笼车待上架。
+ * 上线前已在库的货另由 addOpeningStock 写成期初库存。
  */
 export function playDomesticFlows(seed: SeedData): SeedData {
-  let s = addMasters(seed)
+  let s = addOpeningStock(addMasters(seed))
 
   const log = (entry: Omit<AuditLog, 'id' | 'warehouseCode' | 'customerId'>) => {
     s = {
@@ -1065,9 +1091,9 @@ export function playDomesticFlows(seed: SeedData): SeedData {
 }
 
 /** 深圳仓自营商品：仓内规格已维护；充电宝带电、按产品批号管理 */
-function addMasters(seed: SeedData): SeedData {
+function addMasters(seed: SeedData, rows = SKUS, offset = 0): SeedData {
   const ts = '2026-10-20T02:00:00.000Z'
-  const masters = SKUS.map(([code, name, nameEn, spec, kg, l, w, h], i): SkuMaster => ({
+  const masters = rows.map(([code, name, nameEn, spec, kg, l, w, h], i): SkuMaster => ({
     ownerCode: OWNER_CODE,
     customerId: OWNER,
     code,
@@ -1076,7 +1102,7 @@ function addMasters(seed: SeedData): SeedData {
     spec,
     unit: 'EA',
     status: 'ENABLED',
-    primaryBarcode: `69751100${String(i + 1).padStart(5, '0')}`,
+    primaryBarcode: `69751100${String(offset + i + 1).padStart(5, '0')}`,
     upstreamSkuId: `ERP-${code}`,
     productForm: 'SMALL',
     isBattery: code === 'QS-PB10K',
@@ -1098,7 +1124,7 @@ function addMasters(seed: SeedData): SeedData {
     skuMasters: [...seed.skuMasters, ...masters],
     skus: [
       ...seed.skus,
-      ...masters.map((m, i) => ({
+      ...masters.map((m) => ({
         code: m.code,
         customerId: OWNER,
         name: m.name,
@@ -1107,7 +1133,7 @@ function addMasters(seed: SeedData): SeedData {
         lengthCm: m.lengthCm!,
         widthCm: m.widthCm!,
         heightCm: m.heightCm!,
-        declaredValue: { amount: [59, 89, 12, 28, 76][i], currency: 'CNY' as const },
+        declaredValue: { amount: DECLARED[m.code], currency: 'CNY' as const },
       })),
     ],
     skuBarcodes: [
@@ -1126,7 +1152,7 @@ function addMasters(seed: SeedData): SeedData {
     newSkuRecords: [
       ...seed.newSkuRecords,
       ...masters.map((m, i) => ({
-        recordNo: `NS-20261020-${String(i + 1).padStart(4, '0')}`,
+        recordNo: `NS-20261020-${String(offset + i + 1).padStart(4, '0')}`,
         customerId: OWNER,
         skuCode: m.code,
         warehouseCode: SZ,
@@ -1137,8 +1163,34 @@ function addMasters(seed: SeedData): SeedData {
         photos: [],
         maintainedBy: RECEIVER,
         maintainedAt: ts,
-        requestId: `seed-ns-sz-${i + 1}`,
+        requestId: `seed-ns-sz-${offset + i + 1}`,
       })),
     ],
   }
+}
+
+/** 期初库存：每行给一个 WMS批次号，没有来源入库单，也不伪造收货流水；已补过的不重复补 */
+export function addOpeningStock(seed: SeedData): SeedData {
+  if (seed.skuMasters.some((m) => m.customerId === OWNER && m.code === OPENING_SKUS[0][0])) return seed
+  const withMasters = addMasters(seed, OPENING_SKUS, SKUS.length)
+  const countedAt = at(1, 18)
+  const usedBatchNos = usedWmsBatchNos(seed)
+  const rows = OPENING_STOCK.map(([skuCode, locationCode, qualityType, onHandQty], i) => {
+    const wmsBatchNo = nextDocNo('WB', usedBatchNos, countedAt)
+    usedBatchNos.push(wmsBatchNo)
+    return {
+      id: `INV-SZ-OPEN-${i + 1}`,
+      warehouseCode: SZ,
+      customerId: OWNER,
+      skuCode,
+      locationCode,
+      qualityType,
+      onHandQty,
+      lockedQty: 0,
+      allocatedQty: 0,
+      wmsBatchNo,
+      firstInboundAt: countedAt,
+    }
+  })
+  return { ...withMasters, inventory: [...withMasters.inventory, ...rows] }
 }

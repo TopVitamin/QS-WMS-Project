@@ -1132,7 +1132,7 @@ const zhCN = {
       containerAlreadyUsedNo: 'This container has already been received on this order. Use another container.',
       containerBatchReceived:
         'Container {{no}}’s {{sku}} Batch {{batch}} has already received the goods in this order; the same batch cannot be submitted repeatedly, and different batches can continue to receive',
-      containerOverCapacity: 'Container {{no}} exceeds capacity: {{detail}}',
+      containerOverCapacity: 'Container {{no}} is over capacity ({{detail}}). The receipt was saved; check that the load is safe',
       expiryBelowInboundDays:
         '{{sku}} has {{left}} days of shelf life left, below the {{min}} days required for receiving. Reject it',
       containerDuplicated:

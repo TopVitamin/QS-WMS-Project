@@ -9,6 +9,12 @@ import type { InventoryRecord } from '@/types/wms'
 
 type ActionResult = { ok: true } | { ok: false; errorKey: string; params?: Record<string, string | number> }
 
+/** 不影响提交的提醒：动作照常生效，页面用轻提示告诉操作员 */
+export interface ActionWarning {
+  key: string
+  params: Record<string, string | number>
+}
+
 export interface CreateContainerInput {
   warehouseCode: string
   containerNo: string
@@ -238,11 +244,15 @@ export function canReceiveAnotherBatch(
       order.status !== 'COMPLETED',
   )
   if (!hasOpenPutaway) return false
-  const staging = state.warehouseMasters.find((warehouse) => warehouse.code === input.warehouseCode)?.receivingStagingLocation
+  const staging = state.warehouseMasters.find(
+    (warehouse) => warehouse.code === input.warehouseCode,
+  )?.receivingStagingLocation
   const stagingCode = stagingLocationCode(state.locations, input.warehouseCode, staging)
   return !state.inventory.some(
     (row) =>
-      row.containerId === containerId && row.onHandQty > 0 && row.locationCode.toUpperCase() !== stagingCode.toUpperCase(),
+      row.containerId === containerId &&
+      row.onHandQty > 0 &&
+      row.locationCode.toUpperCase() !== stagingCode.toUpperCase(),
   )
 }
 
@@ -270,7 +280,10 @@ export function bindContainerAction(
   })
   if (issue) return { ok: false, errorKey: issue }
   const existing = findContainer(state.containers ?? [], input.warehouseCode, containerNo)
-  if (existing && !['IDLE', 'RECEIVING', 'RELEASED', ...(allowPutawaying ? ['PUTAWAYING' as const] : [])].includes(existing.status)) {
+  if (
+    existing &&
+    !['IDLE', 'RECEIVING', 'RELEASED', ...(allowPutawaying ? ['PUTAWAYING' as const] : [])].includes(existing.status)
+  ) {
     return { ok: false, errorKey: 'container.error.busy' }
   }
   const at = nowIso()
@@ -307,7 +320,9 @@ export function releaseEmptyContainerAction(
   const hasReceipt = (state.receiptRecords ?? []).some(
     (record) =>
       (!input.inboundNo || record.inboundNo === input.inboundNo) &&
-      record.lines.some((line) => line.containerNo?.trim().toUpperCase() === container.containerNo.trim().toUpperCase()),
+      record.lines.some(
+        (line) => line.containerNo?.trim().toUpperCase() === container.containerNo.trim().toUpperCase(),
+      ),
   )
   if (hasStock || hasOpenPutaway || hasReceipt) return { ok: false, errorKey: 'container.error.busy' }
   const at = nowIso()
@@ -420,4 +435,46 @@ export function setContainerStatusAction(
   const next = [...state.containers]
   next[idx] = { ...row, status: input.status, updatedAt: at, updatedBy: operator }
   return { ok: true, patch: { containers: next } }
+}
+
+const round = (value: number, digits = 3) => Number(value.toFixed(digits))
+
+/**
+ * 收货超容提醒（容器资料主PRD R04）：填了最大件数、毛重或体积才比较，没填的不比较。
+ * 只提示、不阻断；已在容器里的货一起算，拒收的货没进容器，不算。
+ */
+export function containerCapacityWarning(
+  state: Pick<SeedData, 'containers' | 'skuMasters' | 'inventory'>,
+  customerId: string,
+  warehouseCode: string,
+  containerNo: string,
+  lines: { skuCode: string; goodQty: number; defectQty: number }[],
+): ActionWarning | undefined {
+  const container = findContainer(state.containers ?? [], warehouseCode, containerNo)
+  if (!container) return undefined
+  if (container.maxPieces == null && container.maxWeightKg == null && container.maxVolumeM3 == null) return undefined
+
+  let pieces = 0
+  let weightKg = 0
+  let volumeM3 = 0
+  const addSkuQty = (skuCode: string, qty: number) => {
+    const master = state.skuMasters.find((m) => m.customerId === customerId && m.code === skuCode)
+    pieces += qty
+    weightKg += qty * (master?.grossWeightKg ?? 0)
+    volumeM3 += qty * (((master?.lengthCm ?? 0) * (master?.widthCm ?? 0) * (master?.heightCm ?? 0)) / 1_000_000)
+  }
+  state.inventory
+    .filter((row) => row.containerId === containerIdOf(warehouseCode, containerNo) && row.onHandQty > 0)
+    .forEach((row) => addSkuQty(row.skuCode, row.onHandQty))
+  for (const line of lines) addSkuQty(line.skuCode, line.goodQty + line.defectQty)
+
+  const exceeded: string[] = []
+  if (container.maxPieces != null && pieces > container.maxPieces)
+    exceeded.push(`${pieces} > ${container.maxPieces} pcs`)
+  if (container.maxWeightKg != null && weightKg > container.maxWeightKg)
+    exceeded.push(`${round(weightKg)} > ${container.maxWeightKg} kg`)
+  if (container.maxVolumeM3 != null && volumeM3 > container.maxVolumeM3)
+    exceeded.push(`${round(volumeM3)} > ${container.maxVolumeM3} m³`)
+  if (exceeded.length === 0) return undefined
+  return { key: 'inbound.receive.containerOverCapacity', params: { no: containerNo, detail: exceeded.join(', ') } }
 }

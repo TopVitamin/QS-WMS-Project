@@ -366,3 +366,28 @@ describe('退货结果重试', () => {
     expect(useDb.getState().putawayOrders.filter((p) => p.sourceNo === order.returnNo)).toHaveLength(0)
   })
 })
+
+describe('退货收货的 WMS批次号', () => {
+  it('非批次商品每条收货明细也生成新号，上架单、库存和流水沿用；派送失败零实收可按退货单号取消', () => {
+    resetDb()
+    const target = useDb.getState().returnOrders[0]
+    useDb.getState().createDeliveryFailedReturn({ outboundNo: 'OB-20261015-0007', operator: 'tester' })
+    const order = useDb.getState().returnOrders.find((o) => o.sourceType === 'DELIVERY_FAILED' && o.items.every((i) => i.receivedQty === 0))!
+    const used = new Set(useDb.getState().inventory.map((r) => r.wmsBatchNo))
+    const result = useDb.getState().receiveReturn({
+      returnNo: target.returnNo,
+      operator: 'tester',
+      terminal: 'WEB',
+      containers: [{ bulkPiece: true, lines: [{ skuCode: target.items[0].skuCode, goodQty: 1, defectQty: 0 }] }],
+    })
+    expect(result.ok, JSON.stringify(result)).toBe(true)
+    const s = useDb.getState()
+    const no = s.returnReceipts[0].lines[0].wmsBatchNo!
+    expect(no).toMatch(/^WB-\d{8}-\d{4}$/)
+    expect(used.has(no)).toBe(false)
+    expect(s.inventory.filter((r) => r.wmsBatchNo === no).map((r) => r.onHandQty)).toEqual([1])
+    expect(s.putawayOrders.some((p) => p.planLines.some((l) => l.wmsBatchNo === no))).toBe(true)
+    expect(s.inventoryLogs.some((l) => l.level === 'DETAIL' && l.wmsBatchNo === no)).toBe(true)
+    expect(useDb.getState().cancelReturnOrder(order.returnNo, '全部拒收')).toEqual({ ok: true })
+  })
+})

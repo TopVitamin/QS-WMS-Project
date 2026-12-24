@@ -94,6 +94,8 @@ export interface ReturnReceiptLine {
   defectQty: number
   rejectNote?: string
   rejectReason?: string
+  /** WMS批次号：退货收货确认时按收货明细行生成，不看商品是否启用批次 */
+  wmsBatchNo?: string
   batchNo?: string
   productionDate?: string
   expiryDate?: string

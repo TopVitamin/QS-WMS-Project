@@ -362,6 +362,7 @@ export function ReturnReceivePage() {
       return
     }
     toast.success(t('return.receive.success', { no: order.returnNo }))
+    result.warnings?.forEach((w) => toast.warning(t(w.key, w.params)))
     clearSession(sessionKey)
     navigate(`/wms/returns/orders/${order.returnNo}`, { replace: true })
   }

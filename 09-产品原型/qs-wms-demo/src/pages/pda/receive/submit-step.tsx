@@ -89,6 +89,7 @@ export function ReceiveSubmitStep({ flow }: { flow: ReceiveFlow }) {
     doneRef.current = true
     beep(true)
     toast.success(t('pdaReceive.submitSuccess', { boxes: chosen.length, received, rejected: totals.rejected }))
+    res.warnings?.forEach((w) => toast.info(t(w.key, w.params)))
     session.removeBoxes(chosen.map((b) => b.key))
     const updated = getInbound(order.inboundNo)
     if (!updated || !canReceiveInbound(updated)) {

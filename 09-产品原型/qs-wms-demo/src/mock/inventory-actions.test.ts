@@ -322,6 +322,70 @@ describe('盘点单（盘点单主PRD）', () => {
   })
 })
 
+describe('盘盈新增的 WMS批次号', () => {
+  /** 建一张盘点单，快照行按账面录入，再新增指定的实盘行 */
+  const countWith = (s: SeedData, lines: { locationCode: string; qty: number }[]) => {
+    const no = ok(s, {
+      type: 'CREATE_STOCKTAKE',
+      warehouseCode: NJ,
+      skus: [{ customerId: HOMY, skuCode: 'CABLE-01' }],
+    })
+    ok(s, {
+      type: 'SAVE_COUNTS',
+      no,
+      entries: s.inventoryCounts
+        .find((c) => c.no === no)!
+        .lines.map((l) => ({ lineNo: l.lineNo, qty: l.bookQty, serialNos: l.bookSerialNos })),
+    })
+    lines.forEach((l) =>
+      ok(s, { type: 'ADD_COUNT_LINE', no, customerId: HOMY, skuCode: 'CABLE-01', qualityType: 'GOOD', serialNos: [], ...l }),
+    )
+    return no
+  }
+  const added = (s: SeedData, no: string) => s.inventoryCounts.find((c) => c.no === no)!.lines.filter((l) => l.added)
+
+  it('确认差异时逐行生成新号，库存、流水和盘点行一致；账上已有的行沿用原号', () => {
+    const s = createSeedData()
+    const before = structuredClone(s.inventory)
+    const used = new Set(before.map((r) => r.wmsBatchNo))
+    const no = countWith(s, [
+      { locationCode: 'B-04-02', qty: 2 },
+      { locationCode: 'B-04-03', qty: 3 },
+    ])
+    expect(added(s, no).every((l) => !l.wmsBatchNo)).toBe(true)
+    ok(s, { type: 'CONFIRM_STOCKTAKE', no })
+    const lines = added(s, no)
+    expect(new Set(lines.map((l) => l.wmsBatchNo)).size).toBe(2)
+    lines.forEach((l) => {
+      expect(l.wmsBatchNo).toMatch(/^WB-\d{8}-\d{4,}$/)
+      expect(used.has(l.wmsBatchNo)).toBe(false)
+      expect(s.inventory.find((r) => r.id === l.inventoryId)).toMatchObject({
+        wmsBatchNo: l.wmsBatchNo,
+        locationCode: l.locationCode,
+        onHandQty: l.countedQty,
+      })
+      expect(s.inventoryLogs.find((g) => g.id === l.adjustLogId)).toMatchObject({
+        wmsBatchNo: l.wmsBatchNo,
+        qtyChange: l.countedQty,
+      })
+    })
+    before.forEach((r) => expect(s.inventory.find((x) => x.id === r.id)?.wmsBatchNo).toBe(r.wmsBatchNo))
+  })
+
+  it('新增行改成 0 后确认：不建库存行、不给号；取消盘点也不给号', () => {
+    const s = createSeedData()
+    const rows = s.inventory.length
+    const cancelled = countWith(s, [{ locationCode: 'B-04-02', qty: 2 }])
+    ok(s, { type: 'CANCEL_STOCKTAKE', no: cancelled, reason: 'test' })
+    expect(added(s, cancelled)[0].wmsBatchNo).toBeUndefined()
+    const no = countWith(s, [{ locationCode: 'B-04-02', qty: 2 }])
+    ok(s, { type: 'SAVE_COUNTS', no, entries: [{ lineNo: added(s, no)[0].lineNo, qty: 0, serialNos: [] }] })
+    ok(s, { type: 'CONFIRM_STOCKTAKE', no })
+    expect(added(s, no)[0].wmsBatchNo).toBeUndefined()
+    expect(s.inventory).toHaveLength(rows)
+  })
+})
+
 describe('PDA 作业用到的动作细节', () => {
   it('移库提交遇到盘点中的行，错误带行号，PDA 据此标出失败行', () => {
     const s = createSeedData()
